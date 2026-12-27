@@ -1,0 +1,219 @@
+import {
+  cliCommand,
+  defineCli,
+  defineRpcContract,
+  type BbPluginApi,
+} from "@get-bb/plugin-sdk";
+import { z } from "zod";
+import { knownZone, quietPattern } from "./lib/quiet.ts";
+import { agentRules } from "./lib/rules.ts";
+import { greenlight, reachable } from "./lib/service.ts";
+import { languages, states, statusLines, troubles } from "./lib/texts.ts";
+import { isProject, queuePattern } from "./lib/tracker.ts";
+
+const link = z.object({ url: z.string(), until: z.number() });
+// The settings page of the plugin, see app.tsx.
+export const rpcContract = defineRpcContract({
+  setup: {
+    input: z.null(),
+    output: z.object({
+      language: z.enum(languages),
+      state: z.enum(states),
+      bot: z.object({ name: z.string(), username: z.string() }).optional(),
+      queue: z.string(),
+      trouble: z.enum(troubles).optional(),
+      open: z.number(),
+      unsent: z.number(),
+      paired: z.boolean(),
+      link: link.optional(),
+    }),
+  },
+  invite: {
+    input: z.object({
+      zone: z.string().max(100),
+      address: z.string().max(300),
+    }),
+    output: link.nullable(),
+  },
+  release: { input: z.null(), output: z.null() },
+  createQueue: { input: z.null(), output: z.null() },
+  // For a plugin that shares its bot, see the README.
+  receive: {
+    input: z.object({ update: z.json() }),
+    output: z.object({ taken: z.boolean() }),
+  },
+});
+
+export default async function registerGreenlight(bb: BbPluginApi) {
+  const settings = bb.settings.define({
+    botToken: {
+      type: "string",
+      label: "Bot key",
+      description:
+        "Create a bot with @BotFather in Telegram and paste its key here. It looks like 123456:ABC… and stays on the machine that runs BB. Use a separate bot: two programs cannot share one.",
+      secret: true,
+    },
+    enabled: {
+      type: "boolean",
+      label: "Bot is on",
+      default: true,
+    },
+    sharedBot: {
+      type: "boolean",
+      label: "Bot of another plugin",
+      description:
+        "Turn this on only if another plugin in this BB already works with the bot and passes its messages to Greenlight. The README says how.",
+      default: false,
+    },
+    language: {
+      type: "select",
+      label: "Language of the bot",
+      options: [...languages],
+      experimental_optionLabels: { en: "English", ru: "Русский" },
+      default: "en",
+    },
+    queue: {
+      type: "string",
+      label: "Queue",
+      description:
+        "The prefix of a project in BB Tasks. Only its tasks with the status In Review come to Telegram.",
+      experimental_schema: z
+        .string()
+        .trim()
+        .regex(queuePattern, "A prefix like OK or a task key like OK-7"),
+      default: "OK",
+    },
+    agentRules: {
+      type: "boolean",
+      label: "Tell agents about the queue",
+      description:
+        "New sessions learn how to put a request into the queue and what counts as your answer.",
+      default: true,
+    },
+    quietHours: {
+      type: "string",
+      label: "Quiet hours",
+      description:
+        "Cards come without a sound at this time, for example 23-9. Leave it empty to hear all of them.",
+      experimental_schema: z
+        .string()
+        .trim()
+        .regex(quietPattern, "Two hours like 23-9, or nothing"),
+      default: "23-9",
+    },
+    timeZone: {
+      type: "string",
+      label: "Time zone",
+      description:
+        "For the quiet hours, for example Europe/Berlin. When empty, the zone of the browser you connected the bot from.",
+      experimental_schema: z
+        .string()
+        .trim()
+        .refine((s) => !s || knownZone(s), "A zone like Europe/Berlin"),
+      default: "",
+    },
+    bbAddress: {
+      type: "string",
+      label: "BB address for the Open in BB button",
+      description:
+        "The address you open BB at on your phone, for example https://name.getbb.app. When empty, the address you connected the bot from.",
+      experimental_schema: z
+        .string()
+        .trim()
+        .refine(
+          (s) => !s || !!reachable(s),
+          "An address your phone can open, like https://name.getbb.app",
+        ),
+      default: "",
+    },
+  });
+  let active = await settings.get();
+  const queue = () => active.queue.trim().toUpperCase();
+  const bot = greenlight(
+    bb,
+    () => ({
+      enabled: active.enabled,
+      shared: active.sharedBot,
+      queue: queue(),
+      language: languages.find((l) => l === active.language) ?? "en",
+      quietHours: active.quietHours,
+      timeZone: active.timeZone.trim(),
+      address:
+        reachable(active.bbAddress.trim()) ??
+        reachable(bb.server.experimental_appUrl ?? undefined),
+    }),
+    async () => (await settings.get()).botToken?.trim() || undefined,
+  );
+  settings.onChange((next, previous) => {
+    active = next;
+    if (
+      next.botToken !== previous.botToken ||
+      next.enabled !== previous.enabled ||
+      next.sharedBot !== previous.sharedBot
+    )
+      bot.wake();
+    else if (next.queue !== previous.queue) bot.look();
+  });
+
+  bb.agents.configure(({ origin }) => ({
+    tools: [],
+    skills: [],
+    instructions:
+      active.agentRules &&
+      bot.ready() &&
+      isProject(queue()) &&
+      origin.pluginId !== "side-chat"
+        ? agentRules(queue())
+        : undefined,
+  }));
+
+  bb.rpc.register(rpcContract, {
+    setup() {
+      const invited = bot.link();
+      return {
+        ...bot.status(),
+        paired: bot.paired(),
+        ...(invited && { link: invited }),
+      };
+    },
+    invite: async (place) => (await bot.invite(place)) ?? null,
+    async release() {
+      await bot.release();
+      return null;
+    },
+    receive: ({ update }) => ({ taken: bot.receive(update) }),
+    async createQueue() {
+      await bot.createQueue();
+      return null;
+    },
+  });
+
+  const lines = () => statusLines(bot.status()).join("\n") + "\n";
+  bb.cli.register(
+    defineCli({
+      name: "greenlight",
+      summary: "Approvals from BB Tasks in Telegram",
+      commands: {
+        status: cliCommand({
+          summary: "Show the state of the bot and of the queue",
+          run: () => ({ exitCode: 0, stdout: lines() }),
+        }),
+        setup: cliCommand({
+          summary: "Get the one-time link that makes you the owner of the bot",
+          async run() {
+            const invited = await bot.invite();
+            return invited
+              ? {
+                  exitCode: 0,
+                  stdout:
+                    "Open this link in your own Telegram and press Start. It works once, for 15 minutes. Whoever presses Start first becomes the owner of the bot, so do not share it.\n" +
+                    invited.url +
+                    "\n",
+                }
+              : { exitCode: 1, stderr: lines() };
+          },
+        }),
+      },
+    }),
+  );
+}

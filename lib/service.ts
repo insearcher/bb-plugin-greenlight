@@ -1,0 +1,322 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { z } from "zod";
+import { approvals, type Approvals } from "./approvals.ts";
+import { literalArticle } from "./article.ts";
+import {
+  memory,
+  pairing,
+  whoami,
+  type Binding,
+  type Bot,
+  type Place,
+} from "./connection.ts";
+import { isQuiet } from "./quiet.ts";
+import { store } from "./store.ts";
+import {
+  botApi,
+  BotError,
+  botOf,
+  directMessages,
+  failureCode,
+  recording,
+  type Api,
+} from "./telegram.ts";
+import { texts, type Language, type State, type Status } from "./texts.ts";
+import { isProject, tracker } from "./tracker.ts";
+
+export type Options = {
+  enabled: boolean;
+  // Another plugin receives the messages of this bot and passes them on.
+  shared: boolean;
+  queue: string;
+  language: Language;
+  quietHours: string;
+  timeZone: string;
+  // The address of this BB as the owner opens it on the phone.
+  address: string | undefined;
+};
+const updateSchema = z.looseObject({
+  update_id: z.int().nonnegative(),
+  message: z.unknown().optional(),
+  callback_query: z.unknown().optional(),
+});
+type Update = z.infer<typeof updateSchema>;
+const updates = z.array(updateSchema);
+// The owner's message that is not an answer to a card.
+const stray = z.object({
+  message_id: z.int().positive(),
+  from: z.object({ id: z.int(), is_bot: z.literal(false) }),
+  chat: z.object({ id: z.int(), type: z.literal("private") }),
+  text: z.string().optional(),
+});
+
+const settled = (signal: AbortSignal) =>
+  new Promise<void>((done) => {
+    if (signal.aborted) done();
+    signal.addEventListener("abort", () => done(), { once: true });
+  });
+// A phone cannot open the address of this very machine.
+export const reachable = (address: string | undefined) => {
+  if (!address || !URL.canParse(address)) return;
+  const { hostname, origin, protocol } = new URL(address);
+  return /^https?:$/.test(protocol) &&
+    hostname.includes(".") &&
+    !/^(?:127\.|0\.0\.0\.0$)/.test(hostname)
+    ? origin
+    : undefined;
+};
+
+export function greenlight(
+  bb: BbPluginApi,
+  options: () => Options,
+  key: () => Promise<string | undefined>,
+) {
+  const memo = memory(bb);
+  const invitation = pairing();
+  const cards = store(bb);
+  const t = () => texts[options().language];
+  let state: State = "connecting";
+  let bot: Bot | undefined;
+  let paired = false;
+  let place: Place | undefined;
+  let desk: Approvals | undefined;
+  // Starts work on an update that belongs to a card.
+  let take: ((update: Update) => boolean) | undefined;
+  // Ends the current connection when the settings or the owner change.
+  let restart = new AbortController();
+  const wake = () => {
+    state = "connecting";
+    restart.abort();
+    restart = new AbortController();
+  };
+
+  async function handle(api: Api, binding: Binding, raw: unknown) {
+    const m = stray.safeParse(raw).data;
+    const { ownerId } = binding;
+    if (!m || m.from.id !== ownerId || m.chat.id !== ownerId) return;
+    const start = /^\/start\b/.test(m.text ?? "");
+    await api("sendRichMessage", {
+      chat_id: ownerId,
+      rich_message: literalArticle(start ? t().hello : t().replyHint),
+    });
+    // The owner may have blocked the bot before.
+    if (start) await desk?.retry();
+  }
+
+  async function serve(
+    token: string,
+    api: Api,
+    binding: Binding,
+    signal: AbortSignal,
+  ) {
+    const working = new Set<Promise<void>>();
+    const track = (work: () => Promise<void> | undefined) => {
+      const job = (async () => work())()
+        .catch((error) => {
+          if (!signal.aborted)
+            bb.log.warn("A message was not handled: " + failureCode(error));
+        })
+        .finally(() => working.delete(job));
+      working.add(job);
+    };
+    const current = approvals(bb, binding.ownerId, api, signal, {
+      texts: t,
+      queue: () => options().queue,
+      address: () => options().address ?? place?.address,
+      silent: () =>
+        isQuiet(
+          options().quietHours,
+          options().timeZone ||
+            place?.zone ||
+            Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ),
+      async transcribe(item) {
+        const file = await recording(token, api, item, signal);
+        const { text } = await bb.sdk.system.transcribeVoice({ file, signal });
+        return text.trim() || undefined;
+      },
+    });
+    desk = current;
+    // An answer is saved before the update is forgotten.
+    take = (update) => {
+      const run =
+        current.click(update.callback_query) ?? current.reply(update.message);
+      if (run) track(run);
+      return !!run;
+    };
+    let offset = await memo.offset();
+    let failures = 0;
+    // The first answer comes at once, so the state is right from the start.
+    let confirmed = false;
+    track(current.tick);
+    try {
+      if (options().shared) {
+        state = "running";
+        await settled(signal);
+        return;
+      }
+      while (!signal.aborted) {
+        let batch: z.infer<typeof updates>;
+        try {
+          batch = updates.parse(
+            await api("getUpdates", {
+              offset,
+              timeout: confirmed ? 20 : 0,
+              limit: 100,
+              allowed_updates: ["message", "callback_query"],
+            }),
+          );
+        } catch (error) {
+          if (signal.aborted) return;
+          if (!(error instanceof BotError) || [401, 409].includes(error.code))
+            throw error;
+          confirmed = false;
+          state = "retrying";
+          const pause = Math.max(error.delay, Math.min(60, 2 ** ++failures));
+          await sleep(pause * 1000, undefined, { signal });
+          continue;
+        }
+        state = "running";
+        if (failures) track(current.retry);
+        failures = 0;
+        confirmed = true;
+        for (const update of batch) {
+          if (signal.aborted) return;
+          if (update.update_id < offset) continue;
+          const taken = take(update);
+          offset = update.update_id + 1;
+          await memo.advance(offset);
+          if (!taken) track(() => handle(api, binding, update.message));
+        }
+      }
+    } finally {
+      desk = undefined;
+      take = undefined;
+      await Promise.all(working);
+    }
+  }
+
+  async function connect(signal: AbortSignal) {
+    const token = await key();
+    bot = undefined;
+    paired = false;
+    if (!options().enabled) state = "off";
+    else if (!token) state = "key";
+    else if (!botOf(token)) state = "badKey";
+    else {
+      state = "connecting";
+      const api = botApi(token, signal);
+      bot = await whoami(api);
+      const { shared } = options();
+      if (!shared) {
+        const { url } = z
+          .object({ url: z.string() })
+          .parse(await api("getWebhookInfo"));
+        if (url) throw new BotError(409);
+      }
+      let binding = await memo.binding(bot.id);
+      if (!binding) {
+        state = "pairing";
+        // Cards of a previous owner mean nothing in the new dialog.
+        cards.clear();
+        binding = await invitation.run(shared ? undefined : api, bot, signal);
+        signal.throwIfAborted();
+        await memo.pair(binding);
+        state = "connecting";
+        await createQueue().catch(() => {});
+        await directMessages(
+          api,
+          binding.ownerId,
+          signal,
+        )("sendRichMessage", {
+          rich_message: literalArticle(t().hello),
+        }).catch(() => {});
+      }
+      place = await memo.place();
+      paired = true;
+      await serve(token, api, binding, signal);
+      return;
+    }
+    // Nothing to do until the owner changes the settings.
+    await settled(signal);
+  }
+
+  async function createQueue() {
+    const { queue, language } = options();
+    const name = language === "ru" ? "Согласования" : "Approvals";
+    if (isProject(queue)) await tracker(bb).create(queue, name);
+    await desk?.tick();
+  }
+
+  bb.background.service("telegram", {
+    async start(signal) {
+      let failures = 0;
+      while (!signal.aborted) {
+        const active = AbortSignal.any([signal, restart.signal]);
+        try {
+          await connect(active);
+          failures = 0;
+        } catch (error) {
+          if (active.aborted) continue;
+          const code = error instanceof BotError ? error.code : -1;
+          if (code === 401 || code === 404) state = "badKey";
+          else if (code === 409) state = "conflict";
+          else state = "retrying";
+          bb.log.warn(
+            "The bot has stopped: " +
+              (code < 0 ? "an unexpected answer" : failureCode(error)),
+          );
+          // A wrong key stays wrong. The other program may go away.
+          if (state === "badKey") await settled(active);
+          else {
+            const pause =
+              state === "conflict" ? 60 : Math.min(60, 2 ** ++failures);
+            await sleep(pause * 1000, undefined, { signal: active }).catch(
+              () => {},
+            );
+          }
+        }
+      }
+    },
+  });
+
+  return {
+    wake,
+    // Another queue needs no new connection.
+    look: () => void desk?.tick(),
+    // Agents hear about the queue only when somebody reads it.
+    ready: () =>
+      paired && options().enabled && desk?.status().trouble !== "noTasks",
+    status(): Status {
+      const { language, queue } = options();
+      const { trouble, ...counts } = desk?.status() ?? { open: 0, unsent: 0 };
+      return {
+        ...{ language, state, queue, ...counts },
+        ...(trouble && { trouble }),
+        ...(bot && { bot: { name: bot.name, username: bot.username } }),
+      };
+    },
+    paired: () => paired,
+    link: () => invitation.link,
+    async invite(next?: Place) {
+      const link = invitation.invite();
+      if (link && next) {
+        place = { zone: next.zone, address: reachable(next.address) ?? "" };
+        await memo.settle(place);
+      }
+      return link;
+    },
+    async release() {
+      await memo.forget();
+      wake();
+    },
+    createQueue,
+    // Whether an update from the other plugin was meant for Greenlight.
+    receive(raw: unknown) {
+      const update = updateSchema.safeParse(raw).data;
+      if (!update || !options().enabled || !options().shared) return false;
+      return invitation.offer(update) || !!take?.(update);
+    },
+  };
+}

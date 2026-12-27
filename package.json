@@ -1,0 +1,69 @@
+{
+  "name": "bb-plugin-greenlight",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/insearcher/bb-plugin-greenlight.git"
+  },
+  "type": "module",
+  "keywords": [
+    "bb-plugin",
+    "telegram",
+    "telegram-bot",
+    "approvals",
+    "human-in-the-loop",
+    "mobile",
+    "tasks"
+  ],
+  "engines": {
+    "bb": ">=0.52",
+    "bbPluginSdk": ">=0.6.255"
+  },
+  "bb": {
+    "name": "Greenlight",
+    "description": "Answer your agents' approval requests from Telegram: read the request, press Yes or No, and the agent carries on.",
+    "branding": {
+      "icon": "./icon.svg"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx"
+  },
+  "bbMarketplace": {
+    "category": "notifications",
+    "secondaryCategories": [
+      "tasks-and-workflows"
+    ],
+    "screenshots": [
+      "./screenshots/settings.jpg",
+      "./screenshots/task.jpg"
+    ]
+  },
+  "scripts": {
+    "build": "bb plugin build .",
+    "format": "prettier --write .",
+    "test": "node --import tsx --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "marked": "18.4.2",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "0.6.255",
+    "@testing-library/react": "^16.3.3",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "better-sqlite3": "^13.0.3",
+    "cron-parser": "^5.5.0",
+    "happy-dom": "^21.0.4",
+    "hono": "^4.11.9",
+    "prettier": "3.10.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tsx": "4.23.16",
+    "typescript": "^5.7.0"
+  }
+}

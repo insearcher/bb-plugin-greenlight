@@ -1,0 +1,180 @@
+import { createHash } from "node:crypto";
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { z } from "zod";
+import { documentLimit } from "./telegram.ts";
+import type { Trouble } from "./texts.ts";
+
+// The queue lives in the official Tasks plugin of BB. Its calls are not a
+// published contract, so every answer is checked before use.
+const taskSchema = z.object({
+  id: z.string().min(1),
+  key: z.string().min(1),
+  title: z.string(),
+  description: z.string(),
+  status: z.string(),
+});
+const commentSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(["user", "agent", "system"]),
+  body: z.string(),
+  notifiedCount: z.int(),
+});
+const fileSchema = z.object({
+  id: z.string().min(1),
+  fileName: z.string(),
+  sizeBytes: z.int(),
+});
+const oneTask = z.object({ task: taskSchema.nullable() });
+const taskPage = z.object({
+  tasks: z.array(taskSchema),
+  nextCursor: z.string().nullable(),
+});
+const fileList = z.object({ attachments: z.array(fileSchema) });
+const project = z.object({ id: z.string(), prefix: z.string() });
+export type Task = z.infer<typeof taskSchema>;
+export type TaskFile = z.infer<typeof fileSchema>;
+// What the owner is asked to approve. The version changes with any part of it.
+export type Request = {
+  task: Task;
+  question: z.infer<typeof commentSchema>;
+  files: TaskFile[];
+  version: string;
+};
+
+export class QueueError extends Error {
+  constructor(public trouble: Trouble) {
+    super("Queue: " + trouble);
+  }
+}
+
+// The prefix of a project in BB Tasks, or the key of a single task.
+export const queuePattern = /^(?:[A-Z][A-Z0-9]{0,9}(?:-\d+)?)?$/i;
+export const isProject = (queue: string) => !!queue && !queue.includes("-");
+
+export type Tracker = ReturnType<typeof tracker>;
+export function tracker(bb: BbPluginApi, signal?: AbortSignal) {
+  const call = <T>(
+    method: string,
+    input: Record<string, string | boolean | string[] | undefined>,
+    outputSchema: z.ZodType<T>,
+  ) =>
+    bb.sdk.plugins.callRpc({
+      pluginId: "tasks",
+      method,
+      input: JSON.parse(JSON.stringify(input)),
+      outputSchema,
+      signal,
+    });
+  const projectOf = async (prefix: string) =>
+    (
+      await call("listProjects", {}, z.object({ projects: z.array(project) }))
+    ).projects.find((p) => p.prefix === prefix);
+  const comments = async (taskId: string) =>
+    (
+      await call(
+        "listComments",
+        { taskId },
+        z.object({ comments: z.array(commentSchema) }),
+      )
+    ).comments.filter((c) => c.kind !== "system");
+  const attachments = async (
+    input: { taskId: string } | { commentId: string },
+  ) => (await call("listAttachments", input, fileList)).attachments;
+
+  return {
+    comments,
+    // Tasks in review: the only ones that may wait for the owner.
+    async queued(queue: string): Promise<Task[]> {
+      if (!isProject(queue)) {
+        const { task } = await call(
+          "getTaskByKey",
+          { taskKey: queue },
+          oneTask,
+        );
+        if (!task) throw new QueueError("noQueue");
+        return [task];
+      }
+      const found = await projectOf(queue);
+      if (!found) throw new QueueError("noQueue");
+      const tasks: Task[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await call(
+          "listTasks",
+          { projectId: found.id, statuses: ["in_review"], cursor },
+          taskPage,
+        );
+        tasks.push(...page.tasks);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      return tasks;
+    },
+    // A task waits for the owner while it is in review and an agent has had
+    // the last word. BB Tasks sends the answer to the author of that comment.
+    async look(taskId: string): Promise<Request | undefined> {
+      const { task } = await call("getTask", { taskId }, oneTask);
+      if (task?.status !== "in_review") return;
+      const question = (await comments(taskId)).at(-1);
+      if (question?.kind !== "agent") return;
+      const files = [
+        ...(await attachments({ taskId })),
+        ...(await attachments({ commentId: question.id })),
+      ];
+      const parts = [
+        taskId,
+        task.title,
+        task.description,
+        question.id,
+        question.body,
+        ...files.map((f) => f.id),
+      ];
+      const version = createHash("sha256")
+        .update(JSON.stringify(parts))
+        .digest("hex");
+      return { task, question, files, version };
+    },
+    answer: async (taskId: string, body: string) =>
+      (
+        await call(
+          "createComment",
+          { taskId, body, notify: true },
+          z.object({ comment: commentSchema }),
+        )
+      ).comment,
+    // BB Tasks keeps files behind its own address on this machine.
+    async read({ id, sizeBytes }: TaskFile, stop: AbortSignal) {
+      if (sizeBytes > documentLimit) throw Error("Too large");
+      const url = new URL(
+        "/api/v1/plugins/tasks/http/attachments/download",
+        bb.server.loopbackBaseUrl,
+      );
+      url.searchParams.set("attachmentId", id);
+      const response = await fetch(url, {
+        redirect: "error",
+        signal: AbortSignal.any([stop, AbortSignal.timeout(30_000)]),
+      });
+      if (!response.ok) throw Error("No file");
+      return Buffer.from(await response.arrayBuffer());
+    },
+    // The project for requests of all agents, unless it is there already.
+    async create(prefix: string, name: string) {
+      if (!isProject(prefix) || (await projectOf(prefix))) return;
+      await call(
+        "createProject",
+        { name, prefix, color: "green" },
+        z.object({ project }),
+      );
+    },
+    // Why the queue cannot be read, in terms the owner can act on.
+    async trouble(error: unknown): Promise<Trouble> {
+      if (error instanceof QueueError) return error.trouble;
+      const { plugins } = await bb.sdk.plugins
+        .list({ signal })
+        .catch(() => ({ plugins: undefined }));
+      const tasks = plugins?.find((p) => p.id === "tasks");
+      return !plugins || (tasks?.enabled && tasks.status === "running")
+        ? "down"
+        : "noTasks";
+    },
+  };
+}

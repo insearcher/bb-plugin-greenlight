@@ -1,0 +1,28 @@
+An agent that works while you are away sooner or later needs a yes from you. Greenlight gives all your agents one queue for such requests and sends each request to your phone.
+
+## What you get
+
+- A card in Telegram with the whole request: what the agent wants to do, what can go wrong, how to undo it, and the files.
+- Buttons **Yes** and **No**. For any other answer, reply to the card with text or voice.
+- The answer in the agent's thread. The card tells you whether the agent has got it.
+- One queue for all threads and all machines of your BB.
+
+## How it works
+
+The queue is a project in the official Tasks plugin. New sessions learn a short rule: how to write a request, what counts as your answer, and to go on with other work while you decide. Your answer is saved as your comment on the task, and BB delivers it to the thread that asked.
+
+A card answers only the request it shows. If the agent changes the text, the files or the question, the old card stops working and a new one comes. Only the person who pressed Start on the one-time link can answer.
+
+At night cards come without a sound. The bot speaks English and Russian.
+
+## Requirements
+
+- BB 0.52 or newer with the Tasks plugin turned on.
+- A Telegram account and your own bot from @BotFather. Both are free.
+- For voice replies, a voice service chosen in BB.
+
+The text and the files of requests go to Telegram. There is no other service and no public address to set up.
+
+## Limits
+
+Greenlight does not block anything: an agent can still use any tool it has access to. Permission prompts and questions inside BB stay in BB. The plugin has one owner and does not work in groups. It relies on internal calls of the Tasks plugin, so an update of BB may need an update of Greenlight.

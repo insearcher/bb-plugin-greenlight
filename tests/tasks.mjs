@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+
+// BB Tasks is simulated. The shapes and the rules of delivery are copied from
+// BB Tasks 0.1.2 in bb 0.52.
+export const owner = 42;
+
+// What Telegram shows of a card, as plain text.
+export function textOf(value) {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(textOf).join("");
+  const { text, blocks, items, cells } = value;
+  if (blocks) return blocks.map(textOf).join("\n");
+  if (items) return items.map(textOf).join("\n");
+  if (cells) return cells.flat().map(textOf).join(" ");
+  return text === undefined ? "" : textOf(text);
+}
+
+export function fakeTasks() {
+  const tasks = new Map();
+  const comments = [];
+  const files = [];
+  const bytes = new Map();
+  const heard = [];
+  const flags = {
+    page: 5,
+    plugins: [{ id: "tasks", enabled: true, status: "running" }],
+  };
+  const projects = [
+    { id: "p0", prefix: "X", name: "Other" },
+    { id: "p1", prefix: "OK", name: "Approvals" },
+  ];
+  let n = 0;
+  const say = (taskId, kind, body, notifiedCount = 0) => {
+    const c = {
+      ...{ id: "c" + ++n, taskId, kind, body, notifiedCount },
+      threadId: kind === "agent" ? "thr_a" : null,
+      createdAt: new Date().toISOString(),
+    };
+    comments.push(c);
+    return c;
+  };
+  const methods = {
+    listProjects: () => ({ projects }),
+    listTasks: ({ projectId, statuses, cursor = "0" }) => {
+      const found = [...tasks.values()].filter(
+        (x) => x.projectId === projectId && statuses.includes(x.status),
+      );
+      const end = Number(cursor) + flags.page;
+      return {
+        tasks: found.slice(Number(cursor), end),
+        nextCursor: end < found.length ? String(end) : null,
+      };
+    },
+    getTask: ({ taskId }) => ({ task: tasks.get(taskId) ?? null }),
+    getTaskByKey: ({ taskKey }) => ({
+      task: [...tasks.values()].find((x) => x.key === taskKey) ?? null,
+    }),
+    listComments: ({ taskId }) => ({
+      comments: comments.filter((c) => c.taskId === taskId),
+    }),
+    listAttachments: ({ taskId, commentId }) => ({
+      attachments: files.filter((f) =>
+        taskId ? f.taskId === taskId : f.commentId === commentId,
+      ),
+    }),
+    createComment: ({ taskId, body, notify }) => {
+      assert.equal(notify, true);
+      const c = say(taskId, "user", body);
+      if (!flags.deaf) {
+        c.notifiedCount = 1;
+        heard.push(tasks.get(taskId).key + ": " + body);
+      }
+      if (flags.lost) throw flags.lost;
+      return { comment: { ...c, notifiedCount: 0 } };
+    },
+    createProject: ({ name, prefix, color }) => {
+      const made = { id: "p" + ++n, name, prefix, color };
+      projects.push(made);
+      return { project: made };
+    },
+  };
+  return {
+    ...{ tasks, projects, comments, files, bytes, heard, flags, say },
+    sdk: {
+      list: async () => ({ plugins: flags.plugins }),
+      callRpc: async ({ pluginId, method, input, outputSchema }) => {
+        assert.equal(pluginId, "tasks");
+        await flags.before?.(method);
+        if (flags.down) throw Error("BB is down");
+        return outputSchema.parse(structuredClone(methods[method](input)));
+      },
+    },
+    async download(url) {
+      assert.equal(
+        url.pathname,
+        "/api/v1/plugins/tasks/http/attachments/download",
+      );
+      const body = bytes.get(url.searchParams.get("attachmentId"));
+      return new Response(body ?? "no", { status: body ? 200 : 404 });
+    },
+    // What an agent does by the rule of the queue.
+    ask(key, patch) {
+      const task = {
+        ...{
+          id: "t-" + key,
+          projectId: "p1",
+          key,
+          title: "Post to the channel",
+        },
+        description: "## What\nPublish **the post**.",
+        ...{ status: "in_review", priority: "none", ...patch },
+      };
+      tasks.set(task.id, task);
+      say(task.id, "agent", "May I publish it?");
+      say(task.id, "system", "Status changed to in_review by Agent");
+      return task;
+    },
+    file(task, name, content, patch) {
+      const body = Buffer.from(content);
+      const file = {
+        ...{ id: "f" + ++n, taskId: task.id, commentId: null, fileName: name },
+        ...{ mime: "application/octet-stream", sizeBytes: body.length },
+        ...patch,
+      };
+      files.push(file);
+      bytes.set(file.id, body);
+    },
+  };
+}
