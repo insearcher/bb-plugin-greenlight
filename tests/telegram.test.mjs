@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { articles, hideCredentials, literalArticle } from "../lib/article.ts";
 import { isQuiet } from "../lib/quiet.ts";
 import {
@@ -9,7 +10,8 @@ import {
   recording,
   request,
 } from "../lib/telegram.ts";
-import { textOf } from "./tasks.mjs";
+import { still } from "../lib/still.ts";
+import { mp4, textOf } from "./tasks.mjs";
 
 const signal = new AbortController().signal;
 const token = "123456:" + "A".repeat(35);
@@ -140,6 +142,65 @@ test("pictures are shown, everything else is a document", () => {
   assert.throws(() => attachment("a.txt", Buffer.alloc(0)));
   assert.throws(() => attachment("../a.txt", Buffer.from("x")));
   assert.throws(() => attachment("a\n.txt", Buffer.from("x")));
+});
+
+test("an H.264 video plays in the chat in its own shape", async (t) => {
+  const about = (options) => {
+    const { method, file, ...rest } = attachment("a.mp4", mp4(options));
+    return [method, file.type, ...Object.values(rest)];
+  };
+  const tall = ["sendVideo", "video/mp4", 1080, 1920, 19, true];
+  assert.deepEqual(about(), tall);
+  assert.deepEqual(about({ width: 1920, height: 1080, turned: true }), tall);
+  assert.deepEqual(about({ moovLast: true }), tall.with(5, false));
+  // Other codecs do not play everywhere, and a damaged file does not play.
+  const plain = ["sendDocument", "application/octet-stream"];
+  assert.deepEqual(about({ codec: "hvc1" }), plain);
+  const broken = mp4().subarray(0, 120);
+  assert.equal(attachment("a.mp4", broken).method, "sendDocument");
+  assert.equal(attachment("a.mp4", Buffer.from("text")).method, "sendDocument");
+
+  const fetch = network(t, () => Response.json({ ok: true, result: 1 }));
+  const { method, ...media } = attachment("a.mp4", mp4());
+  await botApi(token, signal)(method, { chat_id: 42, ...media });
+  const { body } = fetch.mock.calls[0].arguments[1];
+  assert.equal(body.get("video").name, "a.mp4");
+  assert.equal(body.get("height"), "1920");
+  assert.equal(body.get("supports_streaming"), "true");
+});
+
+test("a video brings its own preview, any other file goes without one", async (t) => {
+  assert.equal(await still(new File([mp4()], "a.mp4"), signal), undefined);
+  const make = spawnSync("ffmpeg", [
+    ...["-v", "error", "-f", "lavfi", "-i", "testsrc=s=1080x1920:d=1:r=10"],
+    ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "frag_keyframe"],
+    ...["-f", "mp4", "pipe:1"],
+  ]);
+  if (make.status !== 0) return t.skip("no ffmpeg");
+  const thumbnail = await still(new File([make.stdout], "a.mp4"), signal);
+  const bytes = Buffer.from(await thumbnail.arrayBuffer());
+  assert.equal(bytes.toString("hex", 0, 3), "ffd8ff");
+  const frame = bytes.indexOf(Buffer.from("ffc0", "hex"));
+  assert.equal(bytes.readUInt16BE(frame + 5), 320);
+  assert.equal(bytes.readUInt16BE(frame + 7), 180);
+
+  const fetch = network(t, () => Response.json({ ok: true, result: 1 }));
+  const file = new File(["x"], "a.mp4");
+  await botApi(token, signal)("sendVideo", { chat_id: 42, file, thumbnail });
+  const { body } = fetch.mock.calls[0].arguments[1];
+  assert.equal(body.get("thumbnail").name, "still.jpg");
+});
+
+test("a silent video that became an animation has arrived", async () => {
+  const receipt = { message_id: 7, chat: { id: 42, type: "private" } };
+  const send = (extra) =>
+    directMessages(
+      async () => ({ ...receipt, ...extra }),
+      42,
+      signal,
+    )("sendVideo", {});
+  assert.equal(await send({ animation: { file_id: "f" } }), 7);
+  await assert.rejects(send({}), /receipt/);
 });
 
 test("an upload keeps the link to its card", async (t) => {

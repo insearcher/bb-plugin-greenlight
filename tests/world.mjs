@@ -37,6 +37,7 @@ export function world(t, { transcribe = async () => undefined } = {}) {
       message_id: body.message_id ?? ++id,
       chat: { id: owner, type: "private" },
       ...(method === "sendPhoto" && { photo: [{ file_id: "f" }] }),
+      ...(method === "sendVideo" && { video: { file_id: "f" } }),
       ...(method === "sendDocument" && { document: { file_id: "f" } }),
     };
   }
@@ -72,7 +73,7 @@ export function world(t, { transcribe = async () => undefined } = {}) {
       let next = 100;
       for (const { method, body } of calls) {
         if (method === "sendRichMessage") cards.set(++next, body);
-        if (["sendPhoto", "sendDocument"].includes(method)) next++;
+        if (["sendPhoto", "sendVideo", "sendDocument"].includes(method)) next++;
         if (method === "editMessageText") cards.set(body.message_id, body);
         if (method === "deleteMessage") cards.delete(body.message_id);
       }

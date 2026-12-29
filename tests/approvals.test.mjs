@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mp4 } from "./tasks.mjs";
 import { owner, world } from "./world.mjs";
 
 const minute = 60_000;
@@ -223,6 +224,33 @@ test("the files of a request follow its card", async (t) => {
     reply_to_message: { message_id: message + 1 },
   });
   assert.deepEqual(f.heard, ["OK-1: Drop the second paragraph"]);
+});
+
+test("a video is shown, and one that Telegram refuses comes as a file", async (t) => {
+  const f = world(t);
+  f.file(f.ask("OK-1"), "a.mp4", mp4());
+  await f.tick();
+  const [{ body }] = f.sent("sendVideo");
+  assert.deepEqual([body.width, body.height, body.duration], [1080, 1920, 19]);
+  assert.equal(body.reply_parameters.message_id, f.card().message);
+  assert.equal(f.sent("sendDocument").length, 0);
+  await f.write("The second one", {
+    reply_to_message: { message_id: f.card().message + 1 },
+  });
+  assert.deepEqual(f.heard, ["OK-1: The second one"]);
+
+  f.flags.dislikes = (body) => body.supports_streaming !== undefined;
+  f.file(f.ask("OK-2"), "b.mp4", mp4());
+  await f.tick();
+  assert.equal(f.sent("sendVideo").length, 2);
+  const [refused] = f.sent("sendDocument");
+  assert.deepEqual(Object.keys(refused.body).sort(), [
+    "chat_id",
+    "disable_notification",
+    "file",
+    "reply_parameters",
+  ]);
+  assert.doesNotMatch(f.said(), /Could not attach/);
 });
 
 test("a long text says that it is cut, and secrets are hidden", async (t) => {

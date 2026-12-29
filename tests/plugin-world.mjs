@@ -100,6 +100,7 @@ export async function pluginWorld(
         },
         ...(method === "sendDocument" && { document: { file_id: "f" } }),
         ...(method === "sendPhoto" && { photo: [{ file_id: "f" }] }),
+        ...(method === "sendVideo" && { video: { file_id: "f" } }),
       });
     }
     const fresh = () => feed.filter((u) => u.update_id >= (body.offset ?? 0));

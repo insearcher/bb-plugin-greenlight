@@ -7,7 +7,7 @@ Your agents work in BB while you are away, and sooner or later one of them needs
 ## How it works
 
 1. An agent puts a request into a queue: a project in the official **Tasks** plugin of BB. The request says what the agent wants to do, what can go wrong and how to undo it. Files can come along.
-2. Your bot sends you a card with the full request, its files and the buttons **Yes** and **No**.
+2. Your bot sends you a card with the full request, its files and the buttons **Yes** and **No**. Pictures and MP4 videos are shown right in the chat. Install `ffmpeg` on the machine that runs BB to give large videos a preview.
 3. You press a button, or reply to the card with text or voice: "Yes, but drop the second paragraph".
 4. The answer becomes your comment on the task. BB delivers it to the agent's thread, and the card shows whether that worked.
 

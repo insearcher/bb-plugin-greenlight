@@ -105,6 +105,8 @@ const receipt = z.object({
   message_id: positive,
   chat: z.object({ id: z.int(), type: z.literal("private") }),
   photo: z.array(file).min(1).optional(),
+  video: file.optional(),
+  animation: file.optional(),
   document: file.optional(),
 });
 // A confirmed message in one person's own dialog with the bot.
@@ -117,6 +119,9 @@ export const directMessages =
     if (
       sent.chat.id !== person ||
       (method === "sendPhoto" && !sent.photo) ||
+      // Telegram may turn a video without sound into an animation.
+      (method === "sendVideo" &&
+        !(sent.video ?? sent.animation ?? sent.document)) ||
       (method === "sendDocument" && !sent.document)
     )
       throw Error("Unexpected receipt");
@@ -130,11 +135,15 @@ const fileName = z
   .min(1)
   .max(200)
   .regex(/^[^/\\\p{C}\p{Zl}\p{Zp}]+$/u);
+const fields: Record<string, string> = {
+  sendPhoto: "photo",
+  sendVideo: "video",
+};
 function upload(method: string, body: Record<string, unknown>) {
   const form = new FormData();
   for (const [key, value] of Object.entries(body))
-    if (key === "file")
-      form.set(method === "sendPhoto" ? "photo" : "document", value as File);
+    if (key === "file") form.set(fields[method] ?? "document", value as File);
+    else if (value instanceof File) form.set(key, value);
     else
       form.set(
         key,
@@ -144,7 +153,66 @@ function upload(method: string, body: Record<string, unknown>) {
 }
 const startsWith = (bytes: Buffer, ...hex: string[]) =>
   hex.some((h) => bytes.subarray(0, h.length / 2).toString("hex") === h);
-// A picture is shown in the chat, anything else is a document to open.
+
+function* boxes(bytes: Buffer) {
+  for (let at = 0; at + 8 <= bytes.length;) {
+    let size = bytes.readUInt32BE(at);
+    let head = 8;
+    if (size === 1) {
+      size = Number(bytes.readBigUInt64BE(at + 8));
+      head = 16;
+    } else if (size === 0) size = bytes.length - at;
+    if (size < head || at + size > bytes.length) throw Error("Broken box");
+    yield {
+      type: bytes.toString("latin1", at + 4, at + 8),
+      body: bytes.subarray(at + head, at + size),
+    };
+    at += size;
+  }
+}
+const inside = (bytes: Buffer, ...path: string[]) =>
+  path.reduce<Buffer | undefined>(
+    (b, type) => b && [...boxes(b)].find((x) => x.type === type)?.body,
+    bytes,
+  );
+// H.264 in MP4 plays in every Telegram app. The app shows it in the right
+// shape and starts it before the whole file has arrived only if it is told so.
+function mp4(bytes: Buffer) {
+  if (bytes.toString("latin1", 4, 8) !== "ftyp") return;
+  try {
+    const top = [...boxes(bytes)];
+    const order = top.map((x) => x.type);
+    const moov = top.find((x) => x.type === "moov")!.body;
+    for (const { type, body } of boxes(moov)) {
+      if (type !== "trak") continue;
+      const codecs = inside(body, "mdia", "minf", "stbl", "stsd");
+      if (!codecs || [...boxes(codecs.subarray(8))][0]?.type !== "avc1")
+        continue;
+      const track = inside(body, "tkhd")!;
+      const end = track.length;
+      const size = [end - 8, end - 4].map((at) => track.readUInt32BE(at) >> 16);
+      // A phone keeps the picture lying on its side and adds a quarter turn.
+      if (!track.readInt32BE(end - 44)) size.reverse();
+      const [width, height] = size;
+      const time = inside(moov, "mvhd")!;
+      const seconds = time[0]
+        ? Number(time.readBigUInt64BE(24)) / time.readUInt32BE(20)
+        : time.readUInt32BE(16) / time.readUInt32BE(12);
+      if (!width || !height || !Number.isFinite(seconds)) return;
+      return {
+        width,
+        height,
+        duration: Math.round(seconds),
+        supports_streaming: order.indexOf("moov") < order.indexOf("mdat"),
+      };
+    }
+  } catch {
+    // A damaged file is still a document.
+  }
+}
+
+// Pictures and videos are shown in the chat, anything else is a document to
+// open.
 export function attachment(name: string, bytes: Buffer) {
   fileName.parse(name);
   if (!bytes.length || bytes.length > documentLimit) throw Error("File size");
@@ -154,6 +222,13 @@ export function attachment(name: string, bytes: Buffer) {
       ? "image/jpeg"
       : undefined;
   const photo = type && bytes.length <= photoLimit;
+  const video = mp4(bytes);
+  if (video)
+    return {
+      method: "sendVideo",
+      file: new File([new Uint8Array(bytes)], name, { type: "video/mp4" }),
+      ...video,
+    };
   return {
     method: photo ? "sendPhoto" : "sendDocument",
     file: new File([new Uint8Array(bytes)], name, {

@@ -15,6 +15,51 @@ export function textOf(value) {
   return text === undefined ? "" : textOf(text);
 }
 
+// The smallest MP4 with the fields that describe the picture.
+export function mp4({
+  width = 1080,
+  height = 1920,
+  turned = false,
+  codec = "avc1",
+  moovLast = false,
+} = {}) {
+  const box = (type, ...parts) => {
+    const body = Buffer.concat(parts);
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length + 8);
+    head.write(type, 4, "latin1");
+    return Buffer.concat([head, body]);
+  };
+  const words = (length, values) => {
+    const b = Buffer.alloc(length);
+    for (const [at, value] of Object.entries(values))
+      b.writeInt32BE(value, Number(at));
+    return b;
+  };
+  const one = 0x10000;
+  const matrix = turned ? { 44: one, 52: -one } : { 40: one, 56: one };
+  const track = (name, size) =>
+    box(
+      "trak",
+      box(
+        "tkhd",
+        words(84, { ...matrix, 76: size[0] * one, 80: size[1] * one }),
+      ),
+      box(
+        "mdia",
+        box("minf", box("stbl", box("stsd", words(8, { 4: 1 }), box(name)))),
+      ),
+    );
+  const moov = box(
+    "moov",
+    box("mvhd", words(100, { 12: 1000, 16: 19_067 })),
+    ...[track("mp4a", [0, 0]), track(codec, [width, height])],
+  );
+  const parts = [moov, box("mdat", Buffer.alloc(16))];
+  if (moovLast) parts.reverse();
+  return Buffer.concat([box("ftyp", Buffer.from("isom")), ...parts]);
+}
+
 export function fakeTasks() {
   const tasks = new Map();
   const comments = [];

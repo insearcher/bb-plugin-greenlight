@@ -9,6 +9,7 @@ import {
   type Article,
   type Block,
 } from "./article.ts";
+import { still } from "./still.ts";
 import { store, type Row } from "./store.ts";
 import {
   attachment,
@@ -228,17 +229,28 @@ export function approvals(
     for (const item of files.slice(0, maxFiles)) {
       if (db.get(id)!.state !== "shown") return;
       try {
-        const { method, file } = attachment(
+        const { method, ...media } = attachment(
           item.fileName,
           await read(item, lifetime),
         );
-        const message = await dm(method, {
-          file,
+        const place = {
           disable_notification: true,
           reply_parameters: {
             message_id: card,
             allow_sending_without_reply: true,
           },
+        };
+        const thumbnail =
+          method === "sendVideo" && (await still(media.file, lifetime));
+        const message = await dm(method, {
+          ...media,
+          ...(thumbnail && { thumbnail }),
+          ...place,
+        }).catch((error) => {
+          // A video that Telegram refuses can still be downloaded.
+          if (method !== "sendVideo" || failureCode(error) !== "400")
+            throw error;
+          return dm("sendDocument", { file: media.file, ...place });
         });
         const row = db.get(id)!;
         db.save({ ...row, files: [...(row.files ?? []), message] });
