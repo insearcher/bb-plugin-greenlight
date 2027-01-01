@@ -17,6 +17,13 @@ const en = {
     "Could not attach: " + names + ". Open the task in BB to see them.",
   refused: "BB did not accept the answer. Try again or answer in BB.",
   closed: "This request is closed.",
+  notOwner: "Only the owner of the bot can answer.",
+  anonymous:
+    "This answer was not sent: an anonymous message does not show who wrote it. Press a button, or turn off “Remain anonymous” in your admin rights and reply again.",
+  cameHome: (title: string) =>
+    "This request is here because its card in “" +
+    title +
+    "” did not arrive or has disappeared. Check that the bot is still there and may write.",
   late: "This request is closed, so your answer was not sent. Write to the agent in BB.",
   tooLong: "The answer is longer than 4000 characters. Write it in BB.",
   unheard:
@@ -25,6 +32,46 @@ const en = {
     "Reply to the card you want to answer: press and hold it, then choose Reply.",
   hello:
     "Done. When an agent needs your decision, the request comes here with Yes and No buttons.",
+  rooms: {
+    topic: "topic",
+    howTo: (bot: string) =>
+      "Requests of one project can come to a group of their own. Add the bot to the group and send /approvals@" +
+      bot +
+      " there. In a group with topics, send it in the topic you want. Then choose the project in your own dialog with the bot.",
+    choose: (title: string) => "Whose requests should come to “" + title + "”?",
+    warning:
+      "Everybody in that group will see the text of the requests, their files, your answers and the address of your BB. Only you can answer.",
+    open: "This group is public: anybody in Telegram can read it.",
+    moves: (name: string) => name + " · already connected",
+    cancel: "Cancel",
+    canceled: "Nothing has changed.",
+    expired: "This list is out of date. Send the command in the group again.",
+    hello: (name: string) =>
+      "Approval requests of the project “" +
+      name +
+      "” will come here. Only the owner of the bot can answer them.",
+    connected: (name: string, title: string) =>
+      "New requests of the project “" +
+      name +
+      "” will come to “" +
+      title +
+      "”. The cards that are already here stay here. You can disconnect it in the settings of Greenlight in BB.",
+    closed: (title: string, bot: string) =>
+      "I cannot write to “" +
+      title +
+      "”, so nothing is connected. Let me send messages there and send /approvals@" +
+      bot +
+      " again.",
+    noProjects: "There are no projects in BB yet.",
+    anonymous:
+      "An anonymous message does not show who wrote it. Turn off “Remain anonymous” in your admin rights and send the command again.",
+    line: (name: string, title: string) => name + " → " + title,
+    lost: (name: string, title: string) =>
+      name +
+      " → " +
+      title +
+      ": Telegram did not accept the last card there, it came to your dialog with the bot. Check that the bot is in the group and may write.",
+  },
   state: {
     off: "The bot is switched off in the settings.",
     key: "Paste the key of your bot in the settings of this plugin.",
@@ -53,6 +100,8 @@ const en = {
       ". They will be sent again.",
   },
   page: {
+    roomsTitle: "Projects with a chat of their own",
+    disconnect: "Disconnect",
     title: "Connection",
     loading: "Loading…",
     silent: "The plugin does not respond. Check that it is enabled.",
@@ -97,6 +146,13 @@ const ru: Texts = {
     "Не удалось приложить: " + names + ". Посмотрите в задаче BB.",
   refused: "BB не принял ответ. Попробуйте ещё раз или ответьте в BB.",
   closed: "Этот запрос уже закрыт.",
+  notOwner: "Отвечать может только владелец бота.",
+  anonymous:
+    "Ответ не передан: по анонимному сообщению не видно, кто его написал. Нажмите кнопку или выключите «Анонимность» в своих правах администратора и ответьте ещё раз.",
+  cameHome: (title) =>
+    "Запрос пришёл сюда, потому что карточка в «" +
+    title +
+    "» не дошла или пропала. Проверьте, что бот остался в группе и может писать.",
   late: "Этот запрос уже закрыт, ответ агенту не передан. Напишите ему в BB.",
   tooLong: "Ответ длиннее 4000 знаков. Напишите его в BB.",
   unheard:
@@ -105,6 +161,46 @@ const ru: Texts = {
     "Ответьте на нужную карточку: нажмите на неё, удерживайте и выберите «Ответить».",
   hello:
     "Готово. Когда агенту понадобится ваше решение, запрос придёт сюда с кнопками «Да» и «Нет».",
+  rooms: {
+    topic: "тема",
+    howTo: (bot) =>
+      "Запросы одного проекта могут приходить в отдельную группу. Добавьте в неё бота и отправьте там /approvals@" +
+      bot +
+      ". Если в группе есть темы, отправьте команду в нужной теме. Потом выберите проект в личном чате с ботом.",
+    choose: (title) => "Запросы какого проекта присылать в «" + title + "»?",
+    warning:
+      "Все участники этой группы увидят текст запросов, файлы, ваши ответы и адрес вашего BB. Отвечать сможете только вы.",
+    open: "Это публичная группа, её может читать кто угодно в Telegram.",
+    moves: (name) => name + " · уже подключён",
+    cancel: "Отмена",
+    canceled: "Ничего не изменилось.",
+    expired: "Этот список устарел. Отправьте команду в группе ещё раз.",
+    hello: (name) =>
+      "Сюда будут приходить согласования проекта «" +
+      name +
+      "». Отвечать на них может только владелец бота.",
+    connected: (name, title) =>
+      "Новые запросы проекта «" +
+      name +
+      "» будут приходить в «" +
+      title +
+      "». Карточки, которые уже пришли сюда, здесь и останутся. Отключить можно в настройках Greenlight в BB.",
+    closed: (title, bot) =>
+      "Не могу писать в «" +
+      title +
+      "», поэтому ничего не подключено. Разрешите мне отправлять там сообщения и ещё раз отправьте /approvals@" +
+      bot +
+      ".",
+    noProjects: "В BB пока нет проектов.",
+    anonymous:
+      "По анонимному сообщению не видно, кто его написал. Выключите «Анонимность» в своих правах администратора и отправьте команду ещё раз.",
+    line: (name, title) => name + " → " + title,
+    lost: (name, title) =>
+      name +
+      " → " +
+      title +
+      ": Telegram не принял там последнюю карточку, она пришла в личный чат с ботом. Проверьте, что бот в группе и может писать.",
+  },
   state: {
     off: "Бот выключен в настройках.",
     key: "Вставьте ключ бота в настройках этого плагина.",
@@ -131,6 +227,8 @@ const ru: Texts = {
       "Telegram не подтвердил карточки: " + count + ". Отправлю их ещё раз.",
   },
   page: {
+    roomsTitle: "Проекты с отдельным чатом",
+    disconnect: "Отключить",
     title: "Подключение",
     loading: "Загружаю…",
     silent: "Плагин не отвечает. Проверьте, что он включён.",
@@ -175,6 +273,13 @@ export type State = (typeof states)[number];
 export const troubles = ["noTasks", "noQueue", "down"] as const;
 export type Trouble = (typeof troubles)[number];
 
+// A project whose requests come to a group.
+export type RoomStatus = {
+  project: string;
+  name: string;
+  title: string;
+  lost: boolean;
+};
 export type Status = {
   language: Language;
   state: State;
@@ -184,10 +289,13 @@ export type Status = {
   // Cards that wait for an answer and cards that Telegram has not confirmed.
   open: number;
   unsent: number;
+  rooms: RoomStatus[];
 };
+export const roomLine = (t: Texts, { name, title, lost }: RoomStatus) =>
+  t.rooms[lost ? "lost" : "line"](name, title);
 // The same lines on the settings page and in the terminal.
 export function statusLines(status: Status) {
-  const { language, state, bot, queue, trouble, open, unsent } = status;
+  const { language, state, bot, queue, trouble, open, unsent, rooms } = status;
   const t = texts[language];
   const first =
     state === "running" ? t.state.running(bot?.username ?? "") : t.state[state];
@@ -200,5 +308,6 @@ export function statusLines(status: Status) {
         ? t.queue[trouble]
         : t.queue.open(queue, open),
     ...(unsent ? [t.queue.unsent(unsent)] : []),
+    ...rooms.map((room) => roomLine(t, room)),
   ];
 }

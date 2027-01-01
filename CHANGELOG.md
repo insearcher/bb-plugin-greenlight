@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+A project can have its own chat: its requests come to a group or to a topic, and everything else stays in your dialog with the bot. Send `/approvals@your_bot` in the group and choose the project. Only you can answer there. If the bot cannot write to the group, or a card disappears with its topic, the request comes to your dialog.
+
+Without a connected project nothing changes.
+
 ## 0.1.1
 
 MP4 videos of a request play right in the chat instead of arriving as files to download. With `ffmpeg` on the machine that runs BB, large ones also get a preview.

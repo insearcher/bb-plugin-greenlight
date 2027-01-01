@@ -1,0 +1,289 @@
+import { randomBytes } from "node:crypto";
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { z } from "zod";
+import { clip, literalArticle } from "./article.ts";
+import type { Binding } from "./connection.ts";
+import {
+  directMessages,
+  messages,
+  refused,
+  type Api,
+  type Place,
+} from "./telegram.ts";
+import type { RoomStatus, Texts } from "./texts.ts";
+
+const positive = z.int().positive();
+const roomSchema = z.object({
+  // The project in BB whose requests come here, and its name at that time.
+  project: z.string(),
+  name: z.string(),
+  chat: z.int().negative(),
+  topic: positive.optional(),
+  title: z.string(),
+  // Telegram has refused the last card for this place.
+  lost: z.boolean().optional(),
+});
+export type Room = z.infer<typeof roomSchema>;
+// The groups belong to one bot and one owner. Another owner inherits nothing.
+const savedSchema = z.object({
+  botId: positive,
+  ownerId: positive,
+  rooms: z.array(roomSchema),
+});
+const key = "rooms";
+
+const group = z.object({
+  id: z.int().negative(),
+  type: z.enum(["group", "supergroup"]),
+  title: z.string().default(""),
+  username: z.string().optional(),
+});
+const command = z.object({
+  message_id: positive,
+  from: z.object({ id: positive }),
+  chat: z.union([
+    group,
+    z.object({ id: positive, type: z.literal("private") }),
+  ]),
+  text: z.string(),
+  // Anonymous administrators write on behalf of the group.
+  sender_chat: z.unknown().optional(),
+  forward_origin: z.never().optional(),
+  via_bot: z.never().optional(),
+  message_thread_id: positive.optional(),
+  is_topic_message: z.boolean().optional(),
+  // Outside of a reply this is the message that has opened the topic.
+  reply_to_message: z
+    .object({
+      forum_topic_created: z.object({ name: z.string() }).optional(),
+    })
+    .optional(),
+});
+const choice = z.object({
+  id: z.string().min(1),
+  data: z.string().regex(/^gl:room:[a-f0-9]{16}:(?:\d+|no)$/),
+  from: z.object({ id: positive }),
+  message: z.object({
+    message_id: positive,
+    chat: z.object({ id: positive, type: z.literal("private") }),
+  }),
+});
+// Only a topic has a place of its own. An ordinary thread of replies has not.
+export const placeOf = (m: {
+  chat: { id: number };
+  is_topic_message?: boolean;
+  message_thread_id?: number;
+}): Place => ({
+  chat: m.chat.id,
+  ...(m.is_topic_message && { topic: m.message_thread_id }),
+});
+const menuLife = 15 * 60_000;
+// Telegram takes up to a hundred buttons.
+const maxProjects = 90;
+const line = (text: string, limit: number) =>
+  clip(text.replace(/[\p{C}\p{Zl}\p{Zp}\s]+/gu, " ").trim(), limit);
+
+// Which project asks in which chat. The owner chooses it in Telegram: a command
+// in the group or the topic, then a button in the owner's own dialog, so the
+// group does not see the names of the other projects.
+export type Rooms = Awaited<ReturnType<typeof rooms>>;
+export async function rooms(
+  bb: BbPluginApi,
+  api: Api,
+  { botId, ownerId }: Binding,
+  username: string,
+  signal: AbortSignal,
+  texts: () => Texts,
+) {
+  const { kv } = bb.storage;
+  const saved = savedSchema.safeParse(await kv.get(key)).data;
+  let list =
+    saved?.botId === botId && saved.ownerId === ownerId ? saved.rooms : [];
+  const save = (next: Room[]) => {
+    list = next;
+    return kv.set(key, { botId, ownerId, rooms: list });
+  };
+  const menus = new Map<
+    string,
+    {
+      place: Place;
+      title: string;
+      until: number;
+      projects: { id: string; name: string }[];
+    }
+  >();
+  const dm = directMessages(api, ownerId, signal);
+  const say = (place: Place, text: string, reply?: number) =>
+    messages(
+      api,
+      place,
+      signal,
+    )("sendRichMessage", {
+      ...(reply && {
+        reply_parameters: {
+          message_id: reply,
+          allow_sending_without_reply: true,
+        },
+      }),
+      rich_message: literalArticle(text),
+    });
+
+  async function offer(m: z.infer<typeof command>) {
+    const t = texts().rooms;
+    const { chat } = m;
+    if (chat.type === "private")
+      return void (await say({ chat: ownerId }, t.howTo(username)));
+    const place = placeOf(m);
+    const name = m.reply_to_message?.forum_topic_created?.name;
+    const title = line(
+      chat.title + (place.topic ? " · " + (name ?? t.topic) : ""),
+      200,
+    );
+    const found = await bb.sdk.projects.list({ signal }).catch(() => undefined);
+    if (!found?.length)
+      return void (await say(
+        { chat: ownerId },
+        found ? t.noProjects : texts().queue.down,
+      ));
+    const projects = found
+      .slice(0, maxProjects)
+      .map(({ id, name }) => ({ id, name: line(name, 100) || id }));
+    const nonce = randomBytes(8).toString("hex");
+    for (const [old, { until }] of menus)
+      if (until < Date.now()) menus.delete(old);
+    menus.set(nonce, {
+      until: Date.now() + menuLife,
+      ...{ place, title, projects },
+    });
+    const button = (text: string, value: string | number) => [
+      { text, callback_data: "gl:room:" + nonce + ":" + value },
+    ];
+    await dm("sendRichMessage", {
+      rich_message: {
+        blocks: [
+          t.choose(title),
+          t.warning,
+          ...(chat.username ? [t.open] : []),
+        ].map((text) => ({ type: "paragraph", text })),
+        skip_entity_detection: true,
+      },
+      reply_markup: {
+        inline_keyboard: [
+          ...projects.map(({ id, name }, i) =>
+            button(
+              list.some((r) => r.project === id) ? t.moves(name) : name,
+              i,
+            ),
+          ),
+          button(t.cancel, "no"),
+        ],
+      },
+    });
+  }
+
+  type Menu = NonNullable<ReturnType<typeof menus.get>>;
+  async function connect(card: number, menu: Menu, chosen: string) {
+    const t = texts().rooms;
+    const answer = (text: string) =>
+      dm("editMessageText", {
+        message_id: card,
+        rich_message: literalArticle(text),
+        reply_markup: { inline_keyboard: [] },
+      });
+    const project = menu.projects[Number(chosen)];
+    if (!project) return void (await answer(t.canceled));
+    const { title } = menu;
+    let { place } = menu;
+    const hello = () => say(place, t.hello(project.name));
+    try {
+      // The first message shows whether the bot may write there at all.
+      await hello().catch((error) => {
+        if (!refused(error) || !error.moved) throw error;
+        place = { chat: error.moved };
+        return hello();
+      });
+    } catch {
+      signal.throwIfAborted();
+      return void (await answer(t.closed(title, username)));
+    }
+    await save([
+      ...list.filter((r) => r.project !== project.id),
+      { project: project.id, name: project.name, title, ...place },
+    ]);
+    await answer(t.connected(project.name, title));
+  }
+
+  return {
+    status: (): RoomStatus[] =>
+      list.map(({ project, name, title, lost }) => ({
+        ...{ project, name, title, lost: !!lost },
+      })),
+    // BB itself knows the projects of the threads that have written in the
+    // request. When it does not, or they are of different projects, the owner's
+    // dialog is the safe place.
+    async of(threads: (string | undefined)[]): Promise<Room | undefined> {
+      if (!list.length) return;
+      const found = await Promise.all(
+        threads.map(async (threadId) =>
+          threadId
+            ? bb.sdk.threads.get({ threadId, signal }).then(
+                (thread) => thread.projectId,
+                () => undefined,
+              )
+            : undefined,
+        ),
+      );
+      const [project, ...others] = new Set(found);
+      if (!others.length) return list.find((r) => r.project === project);
+    },
+    connected: (chat: number) => list.some((r) => r.chat === chat),
+    async mark(project: string, lost: boolean) {
+      if (list.some((r) => r.project === project && !!r.lost !== lost))
+        await save(
+          list.map((r) => (r.project === project ? { ...r, lost } : r)),
+        );
+    },
+    // The group is the same, only its ID is new. It had no topics before.
+    async moved(from: number, to: number) {
+      if (list.some((r) => r.chat === from))
+        await save(
+          list.map((r) =>
+            r.chat === from ? { ...r, chat: to, topic: undefined } : r,
+          ),
+        );
+    },
+    disconnect: (project: string) =>
+      save(list.filter((r) => r.project !== project)),
+    // The owner's command in the chat where the requests should come.
+    command(raw: unknown) {
+      const m = command.safeParse(raw).data;
+      const words = m && /^\/approvals(?:@(\w+))?$/i.exec(m.text.trim());
+      const bot = (words?.[1] ?? username).toLowerCase();
+      if (!words || bot !== username.toLowerCase()) return;
+      const owner = m.sender_chat === undefined && m.from.id === ownerId;
+      // Other people's commands are of interest only when they name the bot.
+      if (!owner && (!words[1] || m.chat.type === "private")) return;
+      // Nobody can tell which administrator has written this.
+      if (m.sender_chat !== undefined)
+        return async () => {
+          await say(placeOf(m), texts().rooms.anonymous, m.message_id);
+        };
+      return owner ? () => offer(m) : async () => {};
+    },
+    click(raw: unknown) {
+      const c = choice.safeParse(raw).data;
+      if (!c || c.from.id !== ownerId || c.message.chat.id !== ownerId) return;
+      const [, , nonce, chosen] = c.data.split(":");
+      const menu = menus.get(nonce);
+      menus.delete(nonce);
+      const fresh = menu && menu.until > Date.now() ? menu : undefined;
+      return async () => {
+        await api("answerCallbackQuery", {
+          callback_query_id: c.id,
+          ...(!fresh && { text: texts().rooms.expired }),
+        }).catch(() => {});
+        if (fresh) await connect(c.message.message_id, fresh, chosen);
+      };
+    },
+  };
+}

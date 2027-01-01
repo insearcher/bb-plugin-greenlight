@@ -6,18 +6,26 @@ export type Api = (
   body?: Record<string, unknown>,
 ) => Promise<unknown>;
 
-// Keep Telegram descriptions, chat IDs and request bodies out of the error.
-// Code 0 means that Telegram has not answered: the request may have arrived.
+// Keep Telegram descriptions and request bodies out of the error. Code 0 means
+// that Telegram has not answered: the request may have arrived.
 export class BotError extends Error {
   constructor(
     public code: number,
     public delay = 0,
+    // The new ID of a group that has become a supergroup.
+    public moved?: number,
+    // An edit that changes nothing: the message is there.
+    public same = false,
   ) {
     super("Telegram API " + code);
   }
 }
 export const failureCode = (error: unknown) =>
   error instanceof BotError && error.code ? String(error.code) : "no answer";
+// Telegram has said no, and the same request will not do better. Without an
+// answer or after a flood limit the message may still get there.
+export const refused = (error: unknown): error is BotError =>
+  error instanceof BotError && [400, 403, 404].includes(error.code);
 
 // Node allows an address with an IPv6 variant only 250 ms to connect, so one
 // lost packet fails the whole request. Until a connection is open nothing has
@@ -52,7 +60,13 @@ const base = "https://api.telegram.org/";
 const envelope = z.object({
   ok: z.boolean(),
   result: z.unknown().optional(),
-  parameters: z.object({ retry_after: z.number().optional() }).optional(),
+  description: z.string().optional(),
+  parameters: z
+    .object({
+      retry_after: z.number().optional(),
+      migrate_to_chat_id: z.int().optional(),
+    })
+    .optional(),
 });
 export function botApi(token: string, signal: AbortSignal): Api {
   return async (method, body = {}) => {
@@ -79,23 +93,34 @@ export function botApi(token: string, signal: AbortSignal): Api {
     ).data;
     if (response.ok && !data) throw new BotError(0);
     if (!response.ok || !data?.ok)
-      throw new BotError(response.status, data?.parameters?.retry_after);
+      throw new BotError(
+        response.status,
+        data?.parameters?.retry_after,
+        data?.parameters?.migrate_to_chat_id,
+        /\bmessage is not modified\b/.test(data?.description ?? ""),
+      );
     return data.result;
   };
 }
 
 const positive = z.int().positive();
-const slowdown = z.object({ code: z.literal(429), delay: positive.max(30) });
+const slowdown = z.object({ code: z.literal(429), delay: positive });
 // Only an explicit rejection with a short pause is safe to repeat. After a
 // network failure the message may be in the chat already.
-async function floodWait<T>(signal: AbortSignal, send: () => Promise<T>) {
+async function floodWait<T>(
+  signal: AbortSignal,
+  longest: number,
+  allowed: () => boolean,
+  send: () => Promise<T>,
+) {
   signal.throwIfAborted();
   try {
     return await send();
   } catch (error) {
     const wait = slowdown.safeParse(error).data;
-    if (!wait) throw error;
+    if (!wait || wait.delay > longest) throw error;
     await sleep(wait.delay * 1000, undefined, { signal });
+    if (!allowed()) throw error;
     return send();
   }
 }
@@ -103,21 +128,39 @@ async function floodWait<T>(signal: AbortSignal, send: () => Promise<T>) {
 const file = z.object({ file_id: z.string().min(1) });
 const receipt = z.object({
   message_id: positive,
-  chat: z.object({ id: z.int(), type: z.literal("private") }),
+  chat: z.object({
+    id: z.int(),
+    type: z.enum(["private", "group", "supergroup"]),
+  }),
   photo: z.array(file).min(1).optional(),
   video: file.optional(),
   animation: file.optional(),
   document: file.optional(),
 });
-// A confirmed message in one person's own dialog with the bot.
-export const directMessages =
-  (api: Api, person: number, signal: AbortSignal) =>
+// A dialog, a group or one topic of a group.
+export type Place = { chat: number; topic?: number };
+// A confirmed message in this place. After a pause it may not be wanted there
+// any more.
+export const messages =
+  (
+    api: Api,
+    { chat, topic }: Place,
+    signal: AbortSignal,
+    allowed = () => true,
+  ) =>
   async (method: string, body: Record<string, unknown>) => {
+    const place = {
+      chat_id: chat,
+      ...(topic && method.startsWith("send") && { message_thread_id: topic }),
+    };
     const sent = receipt.parse(
-      await floodWait(signal, () => api(method, { chat_id: person, ...body })),
+      // A group takes only twenty messages a minute, so it asks for more time.
+      await floodWait(signal, chat < 0 ? 60 : 30, allowed, () =>
+        api(method, { ...place, ...body }),
+      ),
     );
     if (
-      sent.chat.id !== person ||
+      sent.chat.id !== chat ||
       (method === "sendPhoto" && !sent.photo) ||
       // Telegram may turn a video without sound into an animation.
       (method === "sendVideo" &&
@@ -127,6 +170,8 @@ export const directMessages =
       throw Error("Unexpected receipt");
     return sent.message_id;
   };
+export const directMessages = (api: Api, person: number, signal: AbortSignal) =>
+  messages(api, { chat: person }, signal);
 
 export const photoLimit = 10 * 1024 * 1024;
 export const documentLimit = 50 * 1024 * 1024;

@@ -18,6 +18,8 @@ const commentSchema = z.object({
   kind: z.enum(["user", "agent", "system"]),
   body: z.string(),
   notifiedCount: z.int(),
+  // The thread of the agent who wrote it.
+  threadId: z.string().nullish(),
 });
 const fileSchema = z.object({
   id: z.string().min(1),
@@ -39,6 +41,8 @@ export type Request = {
   question: z.infer<typeof commentSchema>;
   files: TaskFile[];
   version: string;
+  // The threads of all agents who have written in the task.
+  threads: (string | undefined)[];
 };
 
 export class QueueError extends Error {
@@ -114,8 +118,11 @@ export function tracker(bb: BbPluginApi, signal?: AbortSignal) {
     async look(taskId: string): Promise<Request | undefined> {
       const { task } = await call("getTask", { taskId }, oneTask);
       if (task?.status !== "in_review") return;
-      const question = (await comments(taskId)).at(-1);
+      const all = await comments(taskId);
+      const question = all.at(-1);
       if (question?.kind !== "agent") return;
+      const agents = all.filter((c) => c.kind === "agent");
+      const threads = [...new Set(agents.map((c) => c.threadId ?? undefined))];
       const files = [
         ...(await attachments({ taskId })),
         ...(await attachments({ commentId: question.id })),
@@ -131,7 +138,7 @@ export function tracker(bb: BbPluginApi, signal?: AbortSignal) {
       const version = createHash("sha256")
         .update(JSON.stringify(parts))
         .digest("hex");
-      return { task, question, files, version };
+      return { task, question, files, version, threads };
     },
     answer: async (taskId: string, body: string) =>
       (

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Window } from "happy-dom";
 import {
+  botId,
   person,
   pluginWorld,
   secretOf,
@@ -107,4 +108,42 @@ test("the page leads from an empty plugin to a working bot and back", async (t) 
   press("Получить ссылку");
   await page.findByRole("link");
   assert.equal(page.queryByRole("alert"), null);
+});
+
+test("the page lists the projects with a chat and disconnects one", async (t) => {
+  const f = await pluginWorld(t);
+  const room = { project: "proj_a", name: "Shop", chat: -5, title: "Work" };
+  await f.bb.storage.kv.set("rooms", {
+    ...{ botId, ownerId: person.id },
+    rooms: [
+      room,
+      { ...room, project: "proj_b", name: "Blog", topic: 7, lost: true },
+    ],
+  });
+  await f.restart();
+  await f.ready();
+  const page = renderSlot(
+    app.settingsSections[0],
+    {},
+    {
+      rpc: Object.fromEntries(
+        ["setup", "disconnect"].map((m) => [
+          m,
+          (input) => f.rpc(m, input ?? null),
+        ]),
+      ),
+    },
+  );
+  t.after(() => page.unmount());
+  const text = () => page.container.textContent;
+  await waitFor(() => assert.match(text(), /Shop → Work/));
+  assert.match(text(), /send \/approvals@test_bot there/);
+  assert.match(text(), /Blog → Work: Telegram did not accept the last card/);
+  fireEvent.click(page.getByRole("button", { name: "Disconnect: Shop" }));
+  await waitFor(() => assert.doesNotMatch(text(), /Shop → Work/));
+  assert.match(text(), /Blog → Work/);
+  assert.deepEqual(
+    (await f.rpc("setup")).rooms.map((r) => r.project),
+    ["proj_b"],
+  );
 });

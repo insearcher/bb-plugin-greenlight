@@ -34,6 +34,22 @@ Then ask an agent in a **new** thread:
 
 The card comes within half a minute.
 
+## Give a project its own chat
+
+Requests come to your own dialog with the bot. When you have several projects in BB, the requests of each can come to a group of their own, or to a topic in one group.
+
+1. Add the bot to the group. It needs no admin rights, only the permission to send messages and files.
+2. Send `/approvals@your_bot` there. In a group with topics, send it in the topic you want.
+3. The bot lists your projects in your own dialog, so the group does not see them. Choose one.
+
+From then on new requests from the threads of this project come to that place. The project is that of the threads that have written in the task, as BB knows it, and not what an agent says in the text. When threads of different projects have written there, the request comes to your dialog. So does everything else, and the cards that were there before stay there. To move a project, send the command in another chat. To disconnect it, use the settings page.
+
+Before you choose, think of who is in the group and who may join it later. **Everybody there sees the text of the requests, their files, your answers and the address of your BB.** Only you can answer: the bot ignores the buttons, texts and voice messages of others. An anonymous message does not show who wrote it, so as an anonymous admin you cannot answer with text or voice.
+
+When a card cannot get to the group, it comes to your dialog with a note. This happens when the bot was removed, or the topic was closed or deleted. Cards that wait in a group are checked every five minutes, and a card that has disappeared comes to your dialog too. So do messages about your answer that the group does not take. A group that becomes a supergroup stays connected.
+
+Up to ten cards wait at once in your dialog and in each of these places. The next ones come when you have answered.
+
 ## What agents are told
 
 New sessions get a short rule: when to use the queue, how to write a request that makes sense on a phone, and what counts as your answer. If you reply with a question or a correction, the agent changes the request and asks again. The text is in [`lib/rules.ts`](lib/rules.ts). Threads that were open before the installation do not know the rule until BB starts their session again.
@@ -49,7 +65,7 @@ You can turn the rule off and describe the queue to your agents in your own word
 Telegram gives the messages of a bot to one program only. If you have written a BB plugin with a bot of its own, Greenlight can use the same bot and the same chat:
 
 1. Paste the key of that bot and turn on **Bot of another plugin**.
-2. Let your plugin offer Greenlight the updates from your private chat, before it handles them itself:
+2. Let your plugin offer Greenlight the updates from your private chat and from groups, before it handles them itself:
 
    ```ts
    const { taken } = await bb.sdk.plugins.callRpc({
@@ -60,7 +76,7 @@ Telegram gives the messages of a bot to one program only. If you have written a 
    });
    ```
 
-When `taken` is true, the update belongs to Greenlight: a button on its card, a reply to its card, or Start from the one-time link. Your plugin keeps receiving `message` and `callback_query` updates and handles the rest.
+When `taken` is true, the update belongs to Greenlight: a button on its card, a reply to its card, the command `/approvals`, or Start from the one-time link. Your plugin keeps receiving `message` and `callback_query` updates and handles the rest.
 
 ## Settings
 
@@ -76,11 +92,11 @@ When `taken` is true, the update belongs to Greenlight: a button on its card, a 
 | Time zone                            | For the quiet hours. When empty, the zone of the browser you connected the bot from             |
 | BB address for the Open in BB button | When empty, the address you connected the bot from. An address like `localhost` gives no button |
 
-In a terminal, `bb greenlight status` shows the state, and `bb greenlight setup` gives the link for the owner.
+In a terminal, `bb greenlight status` shows the state, and `bb greenlight setup` gives the link for the owner. The state includes the projects with a chat of their own.
 
 ## Good to know
 
-In Telegram only you can answer. The bot belongs to the person who pressed Start on the one-time link and ignores everybody else.
+In Telegram only you can answer, also in a group. The bot belongs to the person who pressed Start on the one-time link and ignores everybody else.
 
 You approve what you see. If the agent changes the request, its files or its question after the card was sent, the old card stops working and a new one comes. A second press or a restart of BB does not send an answer twice.
 
@@ -90,14 +106,16 @@ If Telegram does not answer, the card is sent again until it arrives. If BB does
 
 - Greenlight does not block anything. An agent that has access to a tool can use it without asking, so keep the permission modes of BB for things that must not happen.
 - Permission prompts and questions that agents show in BB stay in BB.
-- The bot has one owner and does not work in groups.
+- The bot has one owner, also in groups. Nobody else can answer for you.
+- A project has one chat. Requests from threads outside of this project come to your dialog, even when they are about it.
+- Telegram does not tell a bot that a topic was deleted, so a card that was in it can take five minutes to come back.
 - The Tasks plugin has no public API for this yet, so Greenlight uses its internal calls. If an update of BB breaks them, the settings page says so, and the requests stay in BB. Checked with BB 0.52 and Tasks 0.1.2.
 
 ## Your data
 
 The text and the files of a request go to Telegram, like any message to a bot. Agents are told to keep secrets out of requests, and Greenlight hides what looks like a key in the text. It does not look inside files.
 
-The machine that runs BB connects to Telegram itself, so BB needs no public address. Voice replies are recognised by the voice service you have chosen in BB. Greenlight has no server of its own and collects nothing. In its database it keeps the title of a request and the number of its card for 30 days, never the text. Your answer stays there only until BB takes it.
+The machine that runs BB connects to Telegram itself, so BB needs no public address. Voice replies are recognised by the voice service you have chosen in BB. Greenlight has no server of its own and collects nothing. In its database it keeps the title of a request and the number of its card for 30 days, never the text. For a project with its own chat it also keeps the names and numbers of both. Your answer stays there only until BB takes it.
 
 To remove everything, uninstall the plugin and delete the bot in @BotFather.
 

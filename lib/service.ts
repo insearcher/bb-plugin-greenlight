@@ -12,6 +12,7 @@ import {
   type Place,
 } from "./connection.ts";
 import { isQuiet } from "./quiet.ts";
+import { rooms, type Rooms } from "./rooms.ts";
 import { store } from "./store.ts";
 import {
   botApi,
@@ -81,6 +82,7 @@ export function greenlight(
   let paired = false;
   let place: Place | undefined;
   let desk: Approvals | undefined;
+  let chats: Rooms | undefined;
   // Starts work on an update that belongs to a card.
   let take: ((update: Update) => boolean) | undefined;
   // Ends the current connection when the settings or the owner change.
@@ -108,6 +110,7 @@ export function greenlight(
     token: string,
     api: Api,
     binding: Binding,
+    username: string,
     signal: AbortSignal,
   ) {
     const working = new Set<Promise<void>>();
@@ -120,8 +123,11 @@ export function greenlight(
         .finally(() => working.delete(job));
       working.add(job);
     };
+    const places = await rooms(bb, api, binding, username, signal, t);
     const current = approvals(bb, binding.ownerId, api, signal, {
       texts: t,
+      rooms: places,
+      botId: binding.botId,
       queue: () => options().queue,
       address: () => options().address ?? place?.address,
       silent: () =>
@@ -138,10 +144,14 @@ export function greenlight(
       },
     });
     desk = current;
+    chats = places;
     // An answer is saved before the update is forgotten.
     take = (update) => {
       const run =
-        current.click(update.callback_query) ?? current.reply(update.message);
+        current.click(update.callback_query) ??
+        places.click(update.callback_query) ??
+        current.reply(update.message) ??
+        places.command(update.message);
       if (run) track(run);
       return !!run;
     };
@@ -192,6 +202,7 @@ export function greenlight(
       }
     } finally {
       desk = undefined;
+      chats = undefined;
       take = undefined;
       await Promise.all(working);
     }
@@ -235,7 +246,7 @@ export function greenlight(
       }
       place = await memo.place();
       paired = true;
-      await serve(token, api, binding, signal);
+      await serve(token, api, binding, bot.username, signal);
       return;
     }
     // Nothing to do until the owner changes the settings.
@@ -293,6 +304,7 @@ export function greenlight(
       const { trouble, ...counts } = desk?.status() ?? { open: 0, unsent: 0 };
       return {
         ...{ language, state, queue, ...counts },
+        rooms: chats?.status() ?? [],
         ...(trouble && { trouble }),
         ...(bot && { bot: { name: bot.name, username: bot.username } }),
       };
@@ -312,6 +324,10 @@ export function greenlight(
       wake();
     },
     createQueue,
+    async disconnect(project: string) {
+      if (!chats) throw Error("The bot is not working");
+      await chats.disconnect(project);
+    },
     // Whether an update from the other plugin was meant for Greenlight.
     receive(raw: unknown) {
       const update = updateSchema.safeParse(raw).data;

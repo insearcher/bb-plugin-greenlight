@@ -24,6 +24,14 @@ export const rpcContract = defineRpcContract({
       trouble: z.enum(troubles).optional(),
       open: z.number(),
       unsent: z.number(),
+      rooms: z.array(
+        z.object({
+          project: z.string(),
+          name: z.string(),
+          title: z.string(),
+          lost: z.boolean(),
+        }),
+      ),
       paired: z.boolean(),
       link: link.optional(),
     }),
@@ -37,6 +45,11 @@ export const rpcContract = defineRpcContract({
   },
   release: { input: z.null(), output: z.null() },
   createQueue: { input: z.null(), output: z.null() },
+  // The requests of this project come to the owner's dialog again.
+  disconnect: {
+    input: z.object({ project: z.string() }),
+    output: z.null(),
+  },
   // For a plugin that shares its bot, see the README.
   receive: {
     input: z.object({ update: z.json() }),
@@ -184,6 +197,10 @@ export default async function registerGreenlight(bb: BbPluginApi) {
     receive: ({ update }) => ({ taken: bot.receive(update) }),
     async createQueue() {
       await bot.createQueue();
+      return null;
+    },
+    async disconnect({ project }) {
+      await bot.disconnect(project);
       return null;
     },
   });

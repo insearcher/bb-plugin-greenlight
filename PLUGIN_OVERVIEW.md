@@ -6,12 +6,15 @@ An agent that works while you are away sooner or later needs a yes from you. Gre
 - Buttons **Yes** and **No**. For any other answer, reply to the card with text or voice.
 - The answer in the agent's thread. The card tells you whether the agent has got it.
 - One queue for all threads and all machines of your BB.
+- A group or a topic of its own for each project, if you want it.
 
 ## How it works
 
 The queue is a project in the official Tasks plugin. New sessions learn a short rule: how to write a request, what counts as your answer, and to go on with other work while you decide. Your answer is saved as your comment on the task, and BB delivers it to the thread that asked.
 
 A card answers only the request it shows. If the agent changes the text, the files or the question, the old card stops working and a new one comes. Only the person who pressed Start on the one-time link can answer.
+
+To give a project its own chat, add the bot to a group, send one command there and choose the project. Everybody in the group sees the requests, and still only you can answer. If the bot cannot write there, the request comes to your own dialog.
 
 At night cards come without a sound. The bot speaks English and Russian.
 
@@ -25,4 +28,4 @@ The text and the files of requests go to Telegram. There is no other service and
 
 ## Limits
 
-Greenlight does not block anything: an agent can still use any tool it has access to. Permission prompts and questions inside BB stay in BB. The plugin has one owner and does not work in groups. It relies on internal calls of the Tasks plugin, so an update of BB may need an update of Greenlight.
+Greenlight does not block anything: an agent can still use any tool it has access to. Permission prompts and questions inside BB stay in BB. The plugin has one owner, who is the only one to answer. It relies on internal calls of the Tasks plugin, so an update of BB may need an update of Greenlight.

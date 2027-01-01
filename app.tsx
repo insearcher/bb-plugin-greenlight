@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { definePluginApp, useRpc } from "@get-bb/plugin-sdk/app";
 import type { z } from "zod";
-import { statusLines, texts } from "./lib/texts";
+import { roomLine, statusLines, texts } from "./lib/texts";
 import type { rpcContract } from "./server";
 
 type Setup = z.infer<(typeof rpcContract)["setup"]["output"]>;
@@ -9,14 +9,18 @@ const refresh = 3000;
 
 function Action({
   children,
+  label,
   onClick,
 }: {
   children: ReactNode;
+  // For a screen reader, when the same button is there more than once.
+  label?: string;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
+      aria-label={label}
       onClick={onClick}
       className="inline-flex h-8 cursor-pointer items-center rounded-md border border-input px-3 text-xs font-medium hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
     >
@@ -31,7 +35,8 @@ function Connection() {
   const [setup, setSetup] = useState<Setup>();
   const [problem, setProblem] = useState<"silent" | "failed">();
   const [sure, setSure] = useState(false);
-  const t = texts[setup?.language ?? "en"].page;
+  const all = texts[setup?.language ?? "en"];
+  const t = all.page;
 
   const load = useCallback(async () => {
     try {
@@ -97,7 +102,7 @@ function Connection() {
         </>
       ) : (
         <>
-          {statusLines(setup).map((line, i) => (
+          {statusLines({ ...setup, rooms: [] }).map((line, i) => (
             <p key={i} className={i ? "text-xs text-subtle-foreground" : ""}>
               {line}
             </p>
@@ -106,6 +111,34 @@ function Connection() {
             <Action onClick={() => void run(() => rpc.call("createQueue"))}>
               {t.createQueue}
             </Action>
+          )}
+          {setup.paired && state === "running" && bot && (
+            <div className="space-y-2 border-t border-border pt-3">
+              <p className="font-medium">{t.roomsTitle}</p>
+              <p className="text-xs text-subtle-foreground">
+                {all.rooms.howTo(bot.username)}
+              </p>
+              {setup.rooms.map((room) => (
+                <div
+                  key={room.project}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <p className={room.lost ? "text-destructive-text" : ""}>
+                    {roomLine(all, room)}
+                  </p>
+                  <Action
+                    label={t.disconnect + ": " + room.name}
+                    onClick={() =>
+                      void run(() =>
+                        rpc.call("disconnect", { project: room.project }),
+                      )
+                    }
+                  >
+                    {t.disconnect}
+                  </Action>
+                </div>
+              ))}
+            </div>
           )}
           {setup.paired &&
             (sure ? (

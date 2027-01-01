@@ -8,6 +8,14 @@ const contentSchema = z.object({
   // The key and the title of the task, to name it on a closed card.
   name: z.string(),
   card: positive.optional(),
+  // The group of the card. Without it the card is in the owner's dialog.
+  place: z
+    .object({ chat: z.int().negative(), topic: positive.optional() })
+    .optional(),
+  // Groups that may have a copy of the card.
+  chats: z.array(z.int().negative()).optional(),
+  // The card has vanished from its group, the next one goes to the dialog.
+  home: z.boolean().optional(),
   // How many times the card may have been sent.
   tries: z.int().nonnegative().optional(),
   // Messages with the files of the request. A reply to them is an answer too.
