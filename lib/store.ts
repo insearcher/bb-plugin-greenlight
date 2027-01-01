@@ -16,6 +16,8 @@ const contentSchema = z.object({
   chats: z.array(z.int().negative()).optional(),
   // The card has vanished from its group, the next one goes to the dialog.
   home: z.boolean().optional(),
+  // The project that the asking thread has led while the card was waiting.
+  lead: z.string().optional(),
   // How many times the card may have been sent.
   tries: z.int().nonnegative().optional(),
   // Messages with the files of the request. A reply to them is an answer too.

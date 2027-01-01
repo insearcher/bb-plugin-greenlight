@@ -26,6 +26,27 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
     { id: "proj_b", name: "Blog" },
   ];
   const looked = [];
+  // How many calls to BB and Telegram have begun or ended.
+  let moves = 0;
+  const watched =
+    (call) =>
+    async (...args) => {
+      moves++;
+      try {
+        return await call(...args);
+      } finally {
+        moves++;
+      }
+    };
+  // When the threads were pinned, which ones are archived, and what BB has
+  // told them on behalf of the plugin.
+  const pins = {};
+  const archived = new Set();
+  const told = [];
+  const thread = (id) => ({
+    ...{ id, projectId: threads[id], pinnedAt: pins[id] ?? null },
+    archivedAt: archived.has(id) ? 1 : null,
+  });
   const { bb, harness } = createFakePluginHost({
     pluginId: "greenlight",
     settings: {
@@ -35,7 +56,7 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
       ...settings,
     },
     sdk: {
-      plugins: tasks.sdk,
+      plugins: { ...tasks.sdk, callRpc: watched(tasks.sdk.callRpc) },
       projects: {
         list: async () => {
           if (flags.noProjects) throw Error("BB is down");
@@ -46,7 +67,26 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
         get: async ({ threadId }) => {
           looked.push(threadId);
           if (!threads[threadId]) throw Error("No such thread");
-          return { id: threadId, projectId: threads[threadId] };
+          return thread(threadId);
+        },
+        list: async ({
+          projectId,
+          limit,
+          offset,
+          archived: old,
+          hasParent,
+        }) => {
+          assert.deepEqual([old, hasParent], [false, false]);
+          if (flags.noThreads) throw Error("BB is down");
+          return Object.keys(threads)
+            .filter((id) => threads[id] === projectId && !archived.has(id))
+            .map(thread)
+            .slice(offset, offset + limit);
+        },
+        send: async ({ threadId, input, mode }) => {
+          assert.equal(mode, "steer-if-active");
+          if (flags.noSend) throw Error("BB is down");
+          told.push([threadId, input[0].text]);
         },
       },
       system: { transcribeVoice: transcribe ?? (async () => ({ text: "" })) },
@@ -127,7 +167,7 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
     return receipt(id);
   }
   const calls = [];
-  t.mock.method(globalThis, "fetch", async (target, params) => {
+  const answerFetch = async (target, params) => {
     const url = String(target);
     if (!url.startsWith("https://api.telegram.org/"))
       return tasks.download(target);
@@ -145,7 +185,8 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
     return result instanceof Response
       ? result
       : Response.json({ ok: true, result });
-  });
+  };
+  t.mock.method(globalThis, "fetch", watched(answerFetch));
 
   await register(bb);
   let service = harness.behavior.runService("telegram");
@@ -171,10 +212,18 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
   await ready();
   const db = () => bb.storage.database();
   let update = 100;
-  const settle = () => new Promise((done) => setTimeout(done, 30));
+  // The plugin works on after it has taken an update. It is done when nothing
+  // has happened for a moment, however busy this computer is.
+  const settle = async () => {
+    for (let quiet = 0, seen = moves; quiet < 3; seen = moves) {
+      await new Promise((done) => setTimeout(done, 10));
+      quiet = seen === moves ? quiet + 1 : 0;
+    }
+  };
   const f = {
     ...tasks,
     ...{ bb, harness, rpc, until, ready, looked, threads, projects },
+    ...{ pins, archived, told },
     ...{ chats, chat, calls, toasts, settle },
     tick: () => rpc("createQueue"),
     // The pauses before the next attempt and the next check are over.
@@ -261,6 +310,8 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
         await f.write(id, person, "/approvals@test_bot", { topic }),
         true,
       );
+      const all = f.last(owner).labels.indexOf("All projects");
+      if (all >= 0) await f.press(owner, f.last(owner), "All projects");
       assert.equal(await f.press(owner, f.last(owner), project), true);
     },
     // A request of the agent from this thread.

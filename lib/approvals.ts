@@ -9,6 +9,7 @@ import {
   type Article,
   type Block,
 } from "./article.ts";
+import { handover } from "./handover.ts";
 import { placeOf, type Room, type Rooms } from "./rooms.ts";
 import { still } from "./still.ts";
 import { store, type Row } from "./store.ts";
@@ -124,6 +125,7 @@ export function approvals(
     bb,
     lifetime,
   );
+  const { leads, successor, tell: handOver } = handover(bb, lifetime);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | undefined;
   let problem: Trouble | undefined;
@@ -514,7 +516,21 @@ export function approvals(
           finish(id);
           return await report(id, t.notSent(clip(value, 500)), outdated(now));
         }
-        comment = await answer(task, value);
+        const { threadId, createdAt } = now.question;
+        const next =
+          row.lead && threadId
+            ? await successor(row.lead, threadId, createdAt)
+            : undefined;
+        comment = await answer(task, value, !next);
+        if (next) {
+          finish(id);
+          const told = await handOver(next, now.task.key, value);
+          return await report(
+            id,
+            "→ " + clip(value, 1000),
+            told ? t.tookOver : t.notPassed,
+          );
+        }
       }
       finish(id);
       await report(
@@ -539,6 +555,15 @@ export function approvals(
     }
   }
 
+  // Whether the thread that asks leads its project. It may be pinned a little
+  // later than it asks.
+  async function notice(id: string, { question }: Request) {
+    if (db.get(id)!.lead || !question.threadId) return;
+    const lead = await leads(question.threadId);
+    const row = db.get(id)!;
+    if (lead && row.state !== "closed") db.save({ ...row, lead });
+  }
+
   async function work() {
     for (const { id } of db.in("sending")) await submit(id);
     shown = new Map();
@@ -549,6 +574,7 @@ export function approvals(
       if (db.get(id)!.state !== "shown") continue;
       if (now?.version !== request) await close(id, outdated(now));
       else {
+        await notice(id, now);
         await check(id);
         const row = db.get(id)!;
         if (row.state === "shown") count(row.place);
@@ -576,6 +602,7 @@ export function approvals(
         // A card that the owner has seen already does not queue again.
         if (!row.home && full(target)) continue;
         count(target);
+        await notice(id, now);
         await show(id, room, target);
       }
     }
@@ -653,6 +680,36 @@ export function approvals(
       open: db.in("shown").length,
       unsent: db.in("wait").filter((row) => row.tries).length,
     }),
+    // Projects whose threads have asked for something, the latest first.
+    async projects() {
+      const rows = (["shown", "sending", "wait", "closed"] as const)
+        .flatMap(db.in)
+        .sort((a, b) => b.due - a.due);
+      const tasks = [...new Set(rows.map((row) => row.task))].slice(0, 100);
+      const askers: (string | null | undefined)[] = [];
+      for (let i = 0; i < tasks.length; i += 10)
+        askers.push(
+          ...(await Promise.all(
+            tasks.slice(i, i + 10).map((task) =>
+              comments(task).then(
+                (all) => all.findLast((c) => c.kind === "agent")?.threadId,
+                () => undefined,
+              ),
+            ),
+          )),
+        );
+      const found = await Promise.all(
+        [...new Set(askers)].map(async (threadId) =>
+          threadId
+            ? bb.sdk.threads.get({ threadId, signal: lifetime }).then(
+                (thread) => thread.projectId,
+                () => undefined,
+              )
+            : undefined,
+        ),
+      );
+      return [...new Set(found)].filter((id) => id !== undefined);
+    },
     // Telegram answers again, or the owner has unblocked the bot.
     async retry() {
       for (const row of db.in("wait")) db.save({ ...row, due: Date.now() });

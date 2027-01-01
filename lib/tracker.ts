@@ -20,6 +20,7 @@ const commentSchema = z.object({
   notifiedCount: z.int(),
   // The thread of the agent who wrote it.
   threadId: z.string().nullish(),
+  createdAt: z.string().optional(),
 });
 const fileSchema = z.object({
   id: z.string().min(1),
@@ -140,11 +141,12 @@ export function tracker(bb: BbPluginApi, signal?: AbortSignal) {
         .digest("hex");
       return { task, question, files, version, threads };
     },
-    answer: async (taskId: string, body: string) =>
+    // BB Tasks passes the answer on, unless somebody else does.
+    answer: async (taskId: string, body: string, notify = true) =>
       (
         await call(
           "createComment",
-          { taskId, body, notify: true },
+          { taskId, body, notify },
           z.object({ comment: commentSchema }),
         )
       ).comment,

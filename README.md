@@ -40,7 +40,7 @@ Requests come to your own dialog with the bot. When you have several projects in
 
 1. Add the bot to the group. It needs no admin rights, only the permission to send messages and files.
 2. Send `/approvals@your_bot` there. In a group with topics, send it in the topic you want.
-3. The bot lists your projects in your own dialog, so the group does not see them. Choose one.
+3. The bot lists your projects in your own dialog, so the group does not see them. Choose one. When some projects have sent requests already, the list shows these first, and **All projects** opens the rest.
 
 From then on new requests from the threads of this project come to that place. The project is that of the threads that have written in the task, as BB knows it, and not what an agent says in the text. When threads of different projects have written there, the request comes to your dialog. So does everything else, and the cards that were there before stay there. To move a project, send the command in another chat. To disconnect it, use the settings page.
 
@@ -49,6 +49,17 @@ Before you choose, think of who is in the group and who may join it later. **Eve
 When a card cannot get to the group, it comes to your dialog with a note. This happens when the bot was removed, or the topic was closed or deleted. Cards that wait in a group are checked every five minutes, and a card that has disappeared comes to your dialog too. So do messages about your answer that the group does not take. A group that becomes a supergroup stays connected.
 
 Up to ten cards wait at once in your dialog and in each of these places. The next ones come when you have answered.
+
+## When a new thread takes over
+
+Long work in BB often moves from one thread to the next. A request belongs to its task, so it survives that, and normally the answer goes to the thread that has asked last. If you keep the leading thread of a project pinned, the answer can follow the pin.
+
+Greenlight sends the answer to the new thread when all of this is true:
+
+- the thread that asked was pinned while its card was waiting, and is not pinned any more,
+- exactly one other thread of the same project was pinned after the question.
+
+The card then says that the thread has been replaced, and the old thread gets no notice. In every other case the thread that asked gets the answer, as before. This does not apply to threads outside of a project. A thread that takes over can always ask again in the task: then you get a new card, and the answer is its own.
 
 ## What agents are told
 
@@ -115,7 +126,7 @@ If Telegram does not answer, the card is sent again until it arrives. If BB does
 
 The text and the files of a request go to Telegram, like any message to a bot. Agents are told to keep secrets out of requests, and Greenlight hides what looks like a key in the text. It does not look inside files.
 
-The machine that runs BB connects to Telegram itself, so BB needs no public address. Voice replies are recognised by the voice service you have chosen in BB. Greenlight has no server of its own and collects nothing. In its database it keeps the title of a request and the number of its card for 30 days, never the text. For a project with its own chat it also keeps the names and numbers of both. Your answer stays there only until BB takes it.
+The machine that runs BB connects to Telegram itself, so BB needs no public address. Voice replies are recognised by the voice service you have chosen in BB. Greenlight has no server of its own and collects nothing. In its database it keeps the title of a request and the number of its card for 30 days, never the text. For a request from a pinned thread it also keeps which project that was, and for a project with its own chat the names and numbers of both. Your answer stays there only until BB takes it.
 
 To remove everything, uninstall the plugin and delete the bot in @BotFather.
 

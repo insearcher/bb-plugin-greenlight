@@ -61,7 +61,7 @@ const command = z.object({
 });
 const choice = z.object({
   id: z.string().min(1),
-  data: z.string().regex(/^gl:room:[a-f0-9]{16}:(?:\d+|no)$/),
+  data: z.string().regex(/^gl:room:[a-f0-9]{16}:(?:\d+|no|all)$/),
   from: z.object({ id: positive }),
   message: z.object({
     message_id: positive,
@@ -94,6 +94,8 @@ export async function rooms(
   username: string,
   signal: AbortSignal,
   texts: () => Texts,
+  // Projects that have asked for something before.
+  recent: () => Promise<string[]>,
 ) {
   const { kv } = bb.storage;
   const saved = savedSchema.safeParse(await kv.get(key)).data;
@@ -109,7 +111,10 @@ export async function rooms(
       place: Place;
       title: string;
       until: number;
+      open: boolean;
       projects: { id: string; name: string }[];
+      // How many of them, from the first, are in the short list.
+      likely: number;
     }
   >();
   const dm = directMessages(api, ownerId, signal);
@@ -145,40 +150,61 @@ export async function rooms(
         { chat: ownerId },
         found ? t.noProjects : texts().queue.down,
       ));
+    const before = await recent();
+    const rank = ({ id }: { id: string }) => {
+      const at = before.indexOf(id);
+      return at < 0 ? before.length : at;
+    };
     const projects = found
-      .slice(0, maxProjects)
-      .map(({ id, name }) => ({ id, name: line(name, 100) || id }));
+      .map(({ id, name }) => ({ id, name: line(name, 100) || id }))
+      .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+      .slice(0, maxProjects);
+    const likely = projects.filter(({ id }) => before.includes(id)).length;
     const nonce = randomBytes(8).toString("hex");
     for (const [old, { until }] of menus)
       if (until < Date.now()) menus.delete(old);
-    menus.set(nonce, {
+    const menu: Menu = {
       until: Date.now() + menuLife,
-      ...{ place, title, projects },
-    });
+      ...{ place, title, projects, likely, open: !!chat.username },
+    };
+    menus.set(nonce, menu);
+    await dm("sendRichMessage", view(nonce, menu, !likely));
+  }
+  // The projects that are likely to be meant, or all of them by name.
+  function view(nonce: string, menu: Menu, all: boolean) {
+    const t = texts().rooms;
+    const { title, projects, likely, open } = menu;
+    const short = !all && likely < projects.length;
     const button = (text: string, value: string | number) => [
       { text, callback_data: "gl:room:" + nonce + ":" + value },
     ];
-    await dm("sendRichMessage", {
+    const shown = projects
+      .map((project, i) => ({ ...project, i }))
+      .slice(0, short ? likely : undefined);
+    if (!short) shown.sort((a, b) => a.name.localeCompare(b.name));
+    return {
       rich_message: {
         blocks: [
           t.choose(title),
           t.warning,
-          ...(chat.username ? [t.open] : []),
+          ...(open ? [t.open] : []),
+          ...(short ? [t.likely] : []),
         ].map((text) => ({ type: "paragraph", text })),
         skip_entity_detection: true,
       },
       reply_markup: {
         inline_keyboard: [
-          ...projects.map(({ id, name }, i) =>
+          ...shown.map(({ id, name, i }) =>
             button(
               list.some((r) => r.project === id) ? t.moves(name) : name,
               i,
             ),
           ),
+          ...(short ? [button(t.all, "all")] : []),
           button(t.cancel, "no"),
         ],
       },
-    });
+    };
   }
 
   type Menu = NonNullable<ReturnType<typeof menus.get>>;
@@ -275,14 +301,24 @@ export async function rooms(
       if (!c || c.from.id !== ownerId || c.message.chat.id !== ownerId) return;
       const [, , nonce, chosen] = c.data.split(":");
       const menu = menus.get(nonce);
-      menus.delete(nonce);
+      // The full list is the same menu with more buttons.
+      if (chosen !== "all") menus.delete(nonce);
       const fresh = menu && menu.until > Date.now() ? menu : undefined;
       return async () => {
         await api("answerCallbackQuery", {
           callback_query_id: c.id,
           ...(!fresh && { text: texts().rooms.expired }),
         }).catch(() => {});
-        if (fresh) await connect(c.message.message_id, fresh, chosen);
+        const { message_id } = c.message;
+        if (fresh && chosen === "all")
+          await dm("editMessageText", {
+            message_id,
+            ...view(nonce, fresh, true),
+          }).catch((error) => {
+            // The button was pressed twice.
+            if (!refused(error) || !error.same) throw error;
+          });
+        else if (fresh) await connect(message_id, fresh, chosen);
       };
     },
   };

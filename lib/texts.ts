@@ -8,6 +8,8 @@ const en = {
   filesFollow: (names: string) => "Files below: " + names,
   ownWords: "For any other answer, reply to this message with text or voice.",
   passed: "The agent has got it.",
+  tookOver:
+    "The thread that asked has been replaced. The one that leads the project now has got it.",
   notPassed:
     "Saved in the task, but BB does not show that the agent has got it. Check the agent's thread in BB.",
   changed: "The agent has changed the request. A new card will follow.",
@@ -43,6 +45,8 @@ const en = {
       "Everybody in that group will see the text of the requests, their files, your answers and the address of your BB. Only you can answer.",
     open: "This group is public: anybody in Telegram can read it.",
     moves: (name: string) => name + " · already connected",
+    likely: "These projects have sent requests before.",
+    all: "All projects",
     cancel: "Cancel",
     canceled: "Nothing has changed.",
     expired: "This list is out of date. Send the command in the group again.",
@@ -137,6 +141,8 @@ const ru: Texts = {
   filesFollow: (names) => "Файлы следом: " + names,
   ownWords: "Другой ответ напишите или наговорите в ответ на это сообщение.",
   passed: "Агент получил ответ.",
+  tookOver:
+    "Тред, который спрашивал, сменился. Ответ получил тот, кто ведёт проект сейчас.",
   notPassed:
     "Ответ записан в задачу, но не видно, что агент его получил. Проверьте тред агента в BB.",
   changed: "Агент изменил запрос. Сейчас придёт новая карточка.",
@@ -172,6 +178,8 @@ const ru: Texts = {
       "Все участники этой группы увидят текст запросов, файлы, ваши ответы и адрес вашего BB. Отвечать сможете только вы.",
     open: "Это публичная группа, её может читать кто угодно в Telegram.",
     moves: (name) => name + " · уже подключён",
+    likely: "Здесь проекты, от которых уже были запросы.",
+    all: "Все проекты",
     cancel: "Отмена",
     canceled: "Ничего не изменилось.",
     expired: "Этот список устарел. Отправьте команду в группе ещё раз.",

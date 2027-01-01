@@ -10,7 +10,7 @@ An agent that works while you are away sooner or later needs a yes from you. Gre
 
 ## How it works
 
-The queue is a project in the official Tasks plugin. New sessions learn a short rule: how to write a request, what counts as your answer, and to go on with other work while you decide. Your answer is saved as your comment on the task, and BB delivers it to the thread that asked.
+The queue is a project in the official Tasks plugin. New sessions learn a short rule: how to write a request, what counts as your answer, and to go on with other work while you decide. Your answer is saved as your comment on the task, and BB delivers it to the thread that asked. When you have pinned another thread of the project in its place, the answer goes to that one.
 
 A card answers only the request it shows. If the agent changes the text, the files or the question, the old card stops working and a new one comes. Only the person who pressed Start on the one-time link can answer.
 

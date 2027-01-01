@@ -29,7 +29,8 @@ test("the owner connects a project to a topic and sees who will read it", async 
     /will see the text of the requests, their files, your answers and the address/,
   );
   assert.doesNotMatch(menu.text, /public/);
-  assert.deepEqual(menu.labels, ["Shop", "Blog", "Cancel"]);
+  // Nobody has asked for anything yet, so the list is complete.
+  assert.deepEqual(menu.labels, ["Blog", "Shop", "Cancel"]);
   assert.ok(
     menu.raw.reply_markup.inline_keyboard
       .flat()
@@ -67,6 +68,51 @@ test("the owner connects a project to a topic and sees who will read it", async 
   );
 });
 
+test("the list begins with the projects that use the queue", async (t) => {
+  const f = await groupsWorld(t);
+  for (const name of ["Zoo", "Alpha", "Mill"])
+    f.projects.push({ id: "proj_" + name, name });
+  Object.assign(f.threads, { thr_z: "proj_Zoo", thr_p: "proj_personal" });
+  const first = f.request("OK-1", "thr_b");
+  f.say(first.id, "agent", "I do this now. Publish?").threadId = "thr_a";
+  f.request("OK-2", "thr_p");
+  f.request("OK-3", "thr_gone");
+  await f.tick();
+  await f.press(owner, f.card(owner, "OK-1"), "Yes");
+  await new Promise((done) => setTimeout(done, 5));
+  f.request("OK-4", "thr_z");
+  await f.tick();
+  await f.press(owner, f.card(owner, "OK-4"), "Yes");
+  await f.write(forum, person, "/approvals");
+  const menu = f.last(owner);
+  assert.match(menu.text, /These projects have sent requests before/);
+  // The latest first, by the thread that has asked last. Threads outside of a
+  // project are no project.
+  assert.deepEqual(menu.labels, ["Zoo", "Shop", "All projects", "Cancel"]);
+  const press = () => f.press(owner, menu, "All projects");
+  await press();
+  await press();
+  const all = f.last(owner);
+  assert.equal(all.message, menu.message);
+  assert.match(all.text, /Everybody in that group will see/);
+  assert.doesNotMatch(all.text, /have sent requests/);
+  const names = ["Alpha", "Blog", "Mill", "Shop", "Zoo"];
+  assert.deepEqual(all.labels, [...names, "Cancel"]);
+  // Every button means the project that is written on it.
+  await f.press(owner, all, "Mill");
+  const [room] = (await f.rpc("setup")).rooms;
+  assert.deepEqual([room.project, room.name], ["proj_Mill", "Mill"]);
+});
+
+test("the list is complete when BB Tasks does not answer", async (t) => {
+  const f = await groupsWorld(t);
+  f.request("OK-1");
+  await f.tick();
+  f.flags.down = true;
+  await f.write(forum, person, "/approvals");
+  assert.deepEqual(f.last(owner).labels, ["Blog", "Shop", "Cancel"]);
+});
+
 test("an ordinary group works too, and a public one is called public", async (t) => {
   const f = await groupsWorld(t);
   f.chats.get(team).username = "everybody";
@@ -84,8 +130,8 @@ test("an ordinary group works too, and a public one is called public", async (t)
   // The project moves, it does not split.
   await f.write(forum, person, "/approvals");
   assert.deepEqual(f.last(owner).labels, [
-    "Shop",
     "Blog · already connected",
+    "All projects",
     "Cancel",
   ]);
   await f.press(owner, f.last(owner), "Blog");
@@ -101,7 +147,8 @@ test("without a connected project nothing is asked and nothing changes", async (
   await f.tick();
   await f.later();
   assert.deepEqual(keys(f, owner), ["OK-1"]);
-  assert.deepEqual(f.looked, []);
+  // BB is asked only whether the thread leads its project.
+  assert.deepEqual([...new Set(f.looked)], ["thr_a"]);
   assert.deepEqual(
     f.calls.map((c) => c.method),
     ["getMe", "sendRichMessage"],
@@ -394,6 +441,7 @@ test("a group that becomes a supergroup keeps its project", async (t) => {
   f.chat(-5, { title: "New", type: "group" });
   await f.write(-5, person, "/approvals");
   upgrade(-5, -1006);
+  await f.press(owner, f.last(owner), "All projects");
   await f.press(owner, f.last(owner), "Blog");
   f.request("OK-3", "thr_b");
   await f.tick();

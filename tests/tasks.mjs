@@ -109,9 +109,10 @@ export function fakeTasks() {
       ),
     }),
     createComment: ({ taskId, body, notify }) => {
-      assert.equal(notify, true);
+      // Only an answer that goes to another thread is saved without a notice.
+      assert.equal(notify, !flags.handedOver);
       const c = say(taskId, "user", body);
-      if (!flags.deaf) {
+      if (notify && !flags.deaf) {
         c.notifiedCount = 1;
         heard.push(tasks.get(taskId).key + ": " + body);
       }

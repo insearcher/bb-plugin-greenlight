@@ -123,7 +123,10 @@ export function greenlight(
         .finally(() => working.delete(job));
       working.add(job);
     };
-    const places = await rooms(bb, api, binding, username, signal, t);
+    const places = await rooms(
+      ...([bb, api, binding, username, signal, t] as const),
+      async () => (await desk?.projects()) ?? [],
+    );
     const current = approvals(bb, binding.ownerId, api, signal, {
       texts: t,
       rooms: places,
