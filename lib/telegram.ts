@@ -27,7 +27,8 @@ export class BotError extends Error {
 // closed to the bot, and a request that has never left this machine.
 type Reason = "same" | "missing" | "gone" | "denied" | "unsent";
 function reasonOf(code: number, text = ""): Reason | undefined {
-  if (/\bmessage is not modified\b/.test(text)) return "same";
+  if (/\bmessage is not modified\b|TOPIC_NOT_MODIFIED/.test(text))
+    return "same";
   if (/message to edit not found|MESSAGE_ID_INVALID/i.test(text))
     return "missing";
   if (/message thread not found|TOPIC_(?:DELETED|ID_INVALID)/i.test(text))

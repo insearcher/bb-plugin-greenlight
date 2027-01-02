@@ -239,6 +239,23 @@ export default async function registerGreenlight(bb: BbPluginApi) {
           summary: "Show the state of the bot and of the queue",
           run: () => ({ exitCode: 0, stdout: lines() }),
         }),
+        icon: cliCommand({
+          summary: "Give a topic in the group with all projects another emoji",
+          positionals: [
+            { name: "topic", required: true, description: "Its name" },
+            { name: "emoji", required: true, description: "One emoji" },
+          ],
+          async run({ positionals: { topic, emoji } }) {
+            const { trouble, all } = await bot.draw(topic, emoji);
+            if (!trouble) return { exitCode: 0, stdout: `${emoji} ${topic}\n` };
+            const why = {
+              group: "No group is connected for all projects.",
+              topic: "There is no topic with this name.",
+              emoji: "Telegram has no such icon. It has " + all?.join(" "),
+            };
+            return { exitCode: 1, stderr: why[trouble] + "\n" };
+          },
+        }),
         setup: cliCommand({
           summary: "Get the one-time link that makes you the owner of the bot",
           async run() {

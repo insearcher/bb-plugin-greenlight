@@ -116,7 +116,7 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
     const made = { id, type: "supergroup", next: 1, messages: new Map() };
     chats.set(id, {
       ...{ ...made, topics: new Set(), closed: new Set() },
-      ...{ names: new Map(), pinned: [], ...patch },
+      ...{ names: new Map(), icons: new Map(), pinned: [], ...patch },
     });
     return chats.get(id);
   };
@@ -140,6 +140,13 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
       toasts.push(body.text);
       return true;
     }
+    if (method === "getForumTopicIconStickers") {
+      if (flags.noIcons) return no(500, "Internal Server Error");
+      // Some of them come with the sign for a coloured picture, some without.
+      return [...["👀", "📁", "💡", "💎", "🦄"], ...["⚡", "💰", "✈️"]].map(
+        (emoji) => ({ emoji, custom_emoji_id: "id-" + emoji }),
+      );
+    }
     const c = chats.get(Number(body.chat_id));
     if (!c) return no(400, "Bad Request: chat not found");
     if (c.pause) return no(429, "Too Many Requests", { retry_after: c.pause });
@@ -162,10 +169,22 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
     if (method === "createForumTopic") {
       if (!c.rights?.can_manage_topics)
         return no(400, "Bad Request: not enough rights to create a topic");
+      if (flags.badIcons && body.icon_custom_emoji_id)
+        return no(400, "Bad Request: invalid custom emoji identifier");
       const id = c.next++;
       c.topics.add(id);
       c.names.set(id, body.name);
+      c.icons.set(id, body.icon_custom_emoji_id);
       return { message_thread_id: id, name: body.name, icon_color: 7322096 };
+    }
+    if (method === "editForumTopic") {
+      const id = body.message_thread_id;
+      if (!c.topics.has(id))
+        return no(400, "Bad Request: message thread not found");
+      if (c.icons.get(id) === body.icon_custom_emoji_id)
+        return no(400, "Bad Request: TOPIC_NOT_MODIFIED");
+      c.icons.set(id, body.icon_custom_emoji_id);
+      return true;
     }
     if (method === "pinChatMessage") {
       assert.equal(body.disable_notification, true);

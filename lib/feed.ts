@@ -13,6 +13,7 @@ import {
   type RichText,
 } from "./article.ts";
 import type { Binding } from "./connection.ts";
+import { icons, outsideIcon, overviewIcon } from "./icons.ts";
 import {
   commandOf,
   line,
@@ -74,6 +75,9 @@ const spotSchema = z.object({
   // the next attempt is.
   tries: z.int().optional(),
   next: z.int().optional(),
+  // The emoji that the bot has given to the topic. The owner may have changed
+  // it in Telegram since then.
+  icon: z.string().optional(),
 });
 const topicSchema = spotSchema.extend({
   project: z.string(),
@@ -172,6 +176,7 @@ export async function feed(
   const queue = news(bb);
   const dm = directMessages(api, ownerId, signal);
   const { board } = tracker(bb, signal);
+  const pictures = icons(api);
   const save = (s: Saved) => (state === s ? kv.set(key, s) : Promise.resolve());
 
   const menus = new Map<
@@ -346,16 +351,32 @@ export async function feed(
     shown.delete(spot);
   }
 
+  // A topic is easier to find in the list with a picture of its own.
+  async function iconOf(s: Saved, spot: Spot) {
+    if (spot.icon) return spot.icon;
+    if (spot === s.overview) return overviewIcon;
+    if ("project" in spot && spot.project === outside) return outsideIcon;
+    const used = [s.overview, ...s.topics].flatMap((x) => x.icon ?? []);
+    return pictures.next([...used, overviewIcon, outsideIcon]);
+  }
   async function open(s: Saved, spot: Spot, name: string) {
     if (spot.topic || spot.removed) return;
+    const picture = await iconOf(s, spot)
+      .then((icon) => (icon ? pictures.find(icon) : undefined))
+      .catch(() => undefined);
+    const plain = { chat_id: s.chat, name: clip(name, 128) };
     spot.topic = await make(s, spot, name, async () => {
-      const answer = await floodWait(
-        ...([signal, 60, () => state === s] as const),
-        () =>
-          paced(s)("createForumTopic", {
-            ...{ chat_id: s.chat, name: clip(name, 128) },
-          }),
+      const answer = await firstAccepted(
+        (body) =>
+          floodWait(...([signal, 60, () => state === s] as const), () =>
+            paced(s)("createForumTopic", body),
+          ),
+        [
+          ...(picture ? [{ ...plain, icon_custom_emoji_id: picture.id }] : []),
+          plain,
+        ],
       );
+      if (picture) spot.icon = picture.emoji;
       return made.parse(answer).message_thread_id;
     });
     if (spot.topic) await save(s);
@@ -849,6 +870,30 @@ export async function feed(
         lost: !!state.lost,
         requests: asks(),
       },
+    // Another emoji for the topic with this name.
+    async draw(name: string, emoji: string) {
+      const s = state;
+      if (!s) return { trouble: "group" as const };
+      const wanted = name.trim().toLowerCase();
+      const spot = [{ spot: s.overview as Spot, title: t().overview }]
+        .concat(s.topics.map((spot) => ({ spot, title: spot.name })))
+        .find((x) => x.spot.topic && x.title.toLowerCase() === wanted)?.spot;
+      if (!spot) return { trouble: "topic" as const };
+      const picture = await pictures.find(emoji);
+      if (!picture) {
+        const all = [...(await pictures.list()).values()];
+        return { trouble: "emoji" as const, all: all.map((x) => x.emoji) };
+      }
+      await paced(s)("editForumTopic", {
+        ...{ chat_id: s.chat, message_thread_id: spot.topic },
+        icon_custom_emoji_id: picture.id,
+      }).catch((error) => {
+        if (!(error instanceof BotError) || !error.same) throw error;
+      });
+      spot.icon = picture.emoji;
+      await save(s);
+      return {};
+    },
     // The topics stay in the group. The bot finds them again when the owner
     // connects it once more.
     async stop() {

@@ -1018,6 +1018,46 @@ test("requests stay in the dialog until the owner changes the setting", async (t
   assert.equal(f.comments.at(-1).body, "Yes");
 });
 
+const icon = (f, name) => f.chats.get(group).icons.get(f.topic(name));
+test("every topic gets an icon of its own", async (t) => {
+  const f = await feedWorld(t, withRequests);
+  await f.finish("thr_b", "News");
+  await f.round(minute);
+  f.request("OK-1", "thr_p");
+  await f.tick();
+  assert.deepEqual(
+    ["Overview", "Shop", "Blog", "Outside of projects"].map((x) => icon(f, x)),
+    ["id-👀", "id-💡", "id-💎", "id-📁"],
+  );
+});
+
+test("a command changes the icon, and it stays when the topic comes back", async (t) => {
+  const f = await feedWorld(t);
+  const cli = (...args) => f.harness.behavior.runCli(["icon", ...args], {});
+  for (const emoji of ["💰", "💰", "⚡️"])
+    assert.equal((await cli("shop", emoji)).exitCode, 0);
+  assert.equal(icon(f, "Shop"), "id-⚡");
+  assert.equal((await cli("Overview", "✈")).exitCode, 0);
+  assert.equal(icon(f, "Overview"), "id-✈️");
+  assert.match((await cli("Cellar", "💰")).stderr, /no topic with this name/);
+  assert.match((await cli("Shop", "🧅")).stderr, /no such icon.* 👀 📁/);
+  assert.equal(icon(f, "Shop"), "id-⚡");
+  wipe(f, "Shop");
+  await f.connect();
+  await f.round(minute);
+  await f.round(minute);
+  assert.equal(icon(f, "Shop"), "id-⚡");
+  await f.rpc("stopFeed");
+  assert.match((await cli("Shop", "💰")).stderr, /No group/);
+});
+
+for (const flag of ["noIcons", "badIcons"])
+  test("a topic is made without an icon too: " + flag, async (t) => {
+    const f = await feedWorld(t, { before: (f) => (f.flags[flag] = true) });
+    assert.match(f.state("Shop"), /^Shop/);
+    assert.equal(icon(f, "Shop"), undefined);
+  });
+
 test("everything in Russian", async (t) => {
   const f = await feedWorld(t, {
     connect: false,

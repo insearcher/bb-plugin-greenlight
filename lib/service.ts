@@ -372,6 +372,10 @@ export function greenlight(
       if (!all) throw Error("The bot is not working");
       await all.stop();
     },
+    async draw(topic: string, emoji: string) {
+      if (!all) throw Error("The bot is not working");
+      return all.draw(topic, emoji);
+    },
     // Whether an update from the other plugin was meant for Greenlight.
     receive(raw: unknown) {
       const update = updateSchema.safeParse(raw).data;

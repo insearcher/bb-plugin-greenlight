@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+In the group with all projects every new topic gets an emoji of its own, so you find it in the list at a glance. `bb greenlight icon "Shop" 💰` gives a topic another one. Topics that are there already keep what they have until you change it.
+
 ## 0.4.0
 
 With the new setting **Requests in the topics of the projects**, approval requests come to the group with all projects, each to the topic of its project, and no longer to your own dialog. Requests from threads outside of a project get a topic of their own. A project with a chat of its own keeps it, and without the setting nothing changes.

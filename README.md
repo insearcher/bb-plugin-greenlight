@@ -63,6 +63,8 @@ The bot makes the topics itself: one for each project that has worked within a w
 - **A pinned card** with the state of the project: how many threads are working, what waits for you, which main threads have stopped with an error within a day, the latest result, and what is open on its board in Tasks. The bot changes this card in place, without a sound.
 - **The results.** When a main thread of the project ends its turn, its last message comes here after half a minute. Threads started by other threads tell nothing, because their results go to the thread that has started them. A thread that stops with an error is reported after two minutes, unless BB has repaired it by then.
 
+Every topic gets an emoji of its own. To choose another one, edit the topic in Telegram, or run `bb greenlight icon "Shop" 💰` in a terminal. The command knows only the emoji that Telegram offers for topics, and shows all of them when you ask for a different one.
+
 A message makes no sound in the quiet hours, or when you have read it in BB already. The topic **Overview** shows the state of all projects in one message with links.
 
 Approval requests stay in your dialog with the bot, or in the chat you have given to the project, so a muted topic does not hide one. If you would rather have them next to the results, turn on **Requests in the topics of the projects** in the settings. Then:
@@ -130,7 +132,7 @@ When `taken` is true, the update belongs to Greenlight: a button on its card, a 
 | Time zone                              | For the quiet hours. When empty, the zone of the browser you connected the bot from             |
 | BB address for the Open in BB button   | When empty, the address you connected the bot from. An address like `localhost` gives no button |
 
-In a terminal, `bb greenlight status` shows the state, and `bb greenlight setup` gives the link for the owner. The state includes the projects with a chat of their own and the group with all projects.
+In a terminal, `bb greenlight status` shows the state, `bb greenlight setup` gives the link for the owner, and `bb greenlight icon` changes the emoji of a topic. The state includes the projects with a chat of their own and the group with all projects.
 
 ## Good to know
 
