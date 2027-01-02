@@ -35,6 +35,8 @@ export type Options = {
   language: Language;
   quietHours: string;
   timeZone: string;
+  // Requests come to the topics of the group with all projects.
+  topics: boolean;
   // The address of this BB as the owner opens it on the phone.
   address: string | undefined;
 };
@@ -128,6 +130,7 @@ export function greenlight(
     const places = await rooms(
       ...([bb, api, binding, username, signal, t] as const),
       async () => (await desk?.projects()) ?? [],
+      () => all,
     );
     const zone = () =>
       options().timeZone ||
@@ -151,6 +154,7 @@ export function greenlight(
       texts: t,
       language: () => options().language,
       waiting: current.waiting,
+      requests: () => options().topics,
       lasting: botApi(token, new AbortController().signal),
       ...{ zone, address, silent },
     });

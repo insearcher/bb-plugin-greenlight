@@ -3,6 +3,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { clip, literalArticle } from "./article.ts";
 import type { Binding } from "./connection.ts";
+import type { Feed } from "./feed.ts";
 import {
   directMessages,
   messages,
@@ -118,6 +119,8 @@ export async function rooms(
   texts: () => Texts,
   // Projects that have asked for something before.
   recent: () => Promise<string[]>,
+  // The group with all projects, for those without a chat of their own.
+  all: () => Feed | undefined = () => undefined,
 ) {
   const { kv } = bb.storage;
   const saved = savedSchema.safeParse(await kv.get(key)).data;
@@ -267,10 +270,11 @@ export async function rooms(
         ...{ project, name, title, lost: !!lost },
       })),
     // BB itself knows the projects of the threads that have written in the
-    // request. When it does not, or they are of different projects, the owner's
-    // dialog is the safe place.
+    // request. When it does not, or they are of different projects, the request
+    // belongs to none: it comes to the owner's dialog, or to the topic for such
+    // requests.
     async of(threads: (string | undefined)[]): Promise<Room | undefined> {
-      if (!list.length) return;
+      if (!list.length && !all()?.asks()) return;
       const found = await Promise.all(
         threads.map(async (threadId) =>
           threadId
@@ -281,15 +285,21 @@ export async function rooms(
             : undefined,
         ),
       );
-      const [project, ...others] = new Set(found);
-      if (!others.length) return list.find((r) => r.project === project);
+      const [first, ...others] = new Set(found);
+      const project = others.length ? undefined : first;
+      return (
+        list.find((r) => r.project === project) ?? (await all()?.room(project))
+      );
     },
-    connected: (chat: number) => list.some((r) => r.chat === chat),
-    async mark(project: string, lost: boolean) {
-      if (list.some((r) => r.project === project && !!r.lost !== lost))
-        await save(
-          list.map((r) => (r.project === project ? { ...r, lost } : r)),
-        );
+    connected: (chat: number) =>
+      list.some((r) => r.chat === chat) || !!all()?.asks(chat),
+    // Whether Telegram has taken the last card for this place.
+    async mark({ project }: Room, error?: unknown) {
+      const lost = !!error;
+      const own = list.find((r) => r.project === project);
+      if (!own) await all()?.mark(project, error);
+      else if (!!own.lost !== lost)
+        await save(list.map((r) => (r === own ? { ...r, lost } : r)));
     },
     // The group is the same, only its ID is new. It had no topics before.
     async moved(from: number, to: number) {

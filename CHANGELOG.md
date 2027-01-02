@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+With the new setting **Requests in the topics of the projects**, approval requests come to the group with all projects, each to the topic of its project, and no longer to your own dialog. Requests from threads outside of a project get a topic of their own. A project with a chat of its own keeps it, and without the setting nothing changes.
+
 ## 0.3.0
 
 All projects can report to one group with topics. Send `/projects@your_bot` there, and the bot makes a topic for every live project: a pinned card with its state, and below it the results of its main threads. One more topic shows the state of all. Mute and unmute them in Telegram as you like. Approval requests stay where they are.

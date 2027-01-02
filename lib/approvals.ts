@@ -264,7 +264,7 @@ export function approvals(
           place ?? dialog,
           target ? undefined : room,
         );
-        if (target) await rooms?.mark(target.project, false);
+        if (target) await rooms?.mark(target);
         return { card, place };
       } catch (error) {
         if (!target || !refused(error)) throw error;
@@ -273,7 +273,7 @@ export function approvals(
           await rooms?.moved(target.chat, error.moved);
           target = { ...target, chat: error.moved, topic: undefined };
         } else {
-          await rooms?.mark(target.project, true);
+          await rooms?.mark(target, error);
           shut.add(target.project);
           if (full()) return;
           count();

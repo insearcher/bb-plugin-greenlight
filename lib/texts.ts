@@ -122,6 +122,8 @@ const en = {
     failed: "The thread has stopped with an error.",
     cut: "The rest is in BB.",
     thread: "a thread",
+    outside: "Outside of projects",
+    requests: " · requests come there too",
     unconfirmed: (name: string, bot: string) =>
       "Telegram did not confirm the topic “" +
       name +
@@ -320,6 +322,8 @@ const ru: Texts = {
     failed: "Тред остановился с ошибкой.",
     cut: "Продолжение в BB.",
     thread: "тред",
+    outside: "Вне проектов",
+    requests: " · согласования тоже там",
     unconfirmed: (name, bot) =>
       "Telegram не подтвердил тему «" +
       name +
@@ -419,7 +423,12 @@ export type RoomStatus = {
   lost: boolean;
 };
 // The group that shows all projects.
-export type FeedStatus = { title: string; topics: number; lost: boolean };
+export type FeedStatus = {
+  title: string;
+  topics: number;
+  lost: boolean;
+  requests: boolean;
+};
 export type Status = {
   language: Language;
   state: State;
@@ -434,8 +443,11 @@ export type Status = {
 };
 export const roomLine = (t: Texts, { name, title, lost }: RoomStatus) =>
   t.rooms[lost ? "lost" : "line"](name, title);
-export const feedLine = (t: Texts, { title, topics, lost }: FeedStatus) =>
-  lost ? t.feed.lost(title) : t.feed.line(title, topics);
+export const feedLine = (t: Texts, feed: FeedStatus) =>
+  feed.lost
+    ? t.feed.lost(feed.title)
+    : t.feed.line(feed.title, feed.topics) +
+      (feed.requests ? t.feed.requests : "");
 // The same lines on the settings page and in the terminal.
 export function statusLines(status: Status) {
   const { language, state, bot, queue, trouble, open, unsent, rooms, feed } =

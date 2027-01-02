@@ -113,7 +113,7 @@ test("the owner connects a group, and every live project gets a topic", async (t
     f.in(group).map((m) => m.message),
   );
   assert.ok(f.in(group).every(f.quiet));
-  const status = { title: "Projects", topics: 1, lost: false };
+  const status = { title: "Projects", topics: 1, lost: false, requests: false };
   assert.deepEqual(await f.feed(), status);
   // The old buttons do nothing.
   await f.press(owner, ask, "Connect");
@@ -826,6 +826,196 @@ test("code stays as it is, and what only BB can show is left out", async (t) => 
   await f.finish("thr_a", "word ".repeat(3000));
   await f.round(minute);
   assert.ok(texts(f, "Shop")[2].length < 3600);
+});
+
+const withRequests = { settings: { requestsInTopics: true } };
+const asked = (f, name) =>
+  f
+    .in(group)
+    .filter(
+      (m) => m.topic && m.topic === f.topic(name) && m.labels.includes("Yes"),
+    );
+const wipe = (f, name) => {
+  const c = f.chats.get(group);
+  const id = f.topic(name);
+  c.topics.delete(id);
+  c.names.delete(id);
+  for (const [n, m] of c.messages) if (m.topic === id) c.messages.delete(n);
+};
+
+test("a request comes to the topic of its project, and only the owner answers", async (t) => {
+  const f = await feedWorld(t, withRequests);
+  const before = f.in(owner).length;
+  f.request("OK-1");
+  await f.tick();
+  const [card] = asked(f, "Shop");
+  assert.match(card.text, /^OK-1 /);
+  assert.equal(f.in(owner).length, before);
+  assert.equal((await f.feed()).requests, true);
+  await f.press(group, card, "Yes", stranger);
+  assert.equal(f.comments.filter((c) => c.kind === "user").length, 0);
+  await f.press(group, card, "Yes");
+  assert.equal(f.comments.filter((c) => c.kind === "user").length, 1);
+  assert.equal(asked(f, "Shop").length, 0);
+  f.request("OK-2");
+  await f.tick();
+  const words = { topic: f.topic("Shop"), to: asked(f, "Shop")[0].message };
+  await f.write(group, person, "Only the small one", words);
+  assert.equal(f.comments.at(-1).body, "Only the small one");
+});
+
+test("requests outside of projects share one topic", async (t) => {
+  const f = await feedWorld(t, withRequests);
+  const before = f.in(owner).length;
+  for (const key of ["OK-1", "OK-2"]) {
+    f.request(key, "thr_p");
+    await f.tick();
+    await f.round(6 * minute);
+  }
+  assert.equal(asked(f, "Outside of projects").length, 2);
+  assert.equal(f.in(owner).length, before);
+  const names = [...f.chats.get(group).names.values()];
+  assert.deepEqual(names, ["Overview", "Shop", "Outside of projects"]);
+  // It has no state of its own, and the overview does not tell about it.
+  assert.doesNotMatch(f.state("Overview"), /Outside/);
+  // The command brings a topic back only if it was gone at that time.
+  await f.connect();
+  f.request("OK-3", "thr_p");
+  await f.tick();
+  await f.round(6 * minute);
+  assert.equal(asked(f, "Outside of projects").length, 3);
+  wipe(f, "Outside of projects");
+  f.request("OK-4", "thr_p");
+  await f.tick();
+  f.request("OK-5", "thr_p");
+  await f.tick();
+  assert.ok(f.card(owner, "OK-4") && f.card(owner, "OK-5"));
+});
+
+test("the first request of a quiet project makes its topic", async (t) => {
+  const f = await feedWorld(t, withRequests);
+  assert.equal(f.topic("Blog"), undefined);
+  f.request("OK-1", "thr_b");
+  await f.tick();
+  await f.round(2 * minute);
+  assert.match(f.state("Blog"), /^Blog/);
+  assert.equal(asked(f, "Blog").length, 1);
+  assert.equal(
+    [...f.chats.get(group).names.values()].filter((n) => n === "Blog").length,
+    1,
+  );
+});
+
+test("a project with a chat of its own keeps it", async (t) => {
+  const f = await feedWorld(t, withRequests);
+  await f.write(forum, person, "/approvals@test_bot", { topic: 7 });
+  const all = f.last(owner);
+  if (all.labels.includes("All projects"))
+    await f.press(owner, all, "All projects");
+  await f.press(owner, f.last(owner), "Shop");
+  f.request("OK-1");
+  await f.tick();
+  assert.equal(f.card(forum, "OK-1").topic, 7);
+  assert.equal(asked(f, "Shop").length, 0);
+});
+
+test("a request for a deleted topic comes to the dialog until the owner wants it back", async (t) => {
+  const f = await feedWorld(t, withRequests);
+  f.request("OK-1", "thr_p");
+  await f.tick();
+  await f.press(group, asked(f, "Outside of projects")[0], "Yes");
+  let n = 2;
+  for (const [name, thread] of [
+    ["Outside of projects", "thr_p"],
+    ["Shop", "thr_a"],
+  ]) {
+    wipe(f, name);
+    for (let i = 0; i < 2; i++) {
+      const key = "OK-" + n++;
+      f.request(key, thread);
+      await f.tick();
+      assert.ok(f.card(owner, key), key);
+      await f.round(6 * minute);
+    }
+    assert.equal(f.topic(name), undefined);
+    await f.connect();
+    const key = "OK-" + n++;
+    f.request(key, thread);
+    await f.tick();
+    assert.equal(f.card(owner, key), undefined);
+    assert.equal(asked(f, name).length, 1);
+    // It has come back once, not for ever.
+    await f.round(6 * minute);
+    wipe(f, name);
+    const last = "OK-" + n++;
+    f.request(last, thread);
+    await f.tick();
+    assert.ok(f.card(owner, last), last);
+  }
+});
+
+test("a pause in the group does not send a request to the dialog", async (t) => {
+  const f = await feedWorld(t, withRequests);
+  f.request("OK-1");
+  f.chats.get(group).pause = 1;
+  const round = f.tick();
+  await f.settle();
+  f.chats.get(group).pause = undefined;
+  await round;
+  await f.until(() => asked(f, "Shop").length);
+  assert.equal(f.card(owner, "OK-1"), undefined);
+});
+
+test("requests come to the dialog when the group is lost or disconnected", async (t) => {
+  const f = await feedWorld(t, withRequests);
+  f.chats.get(group).kicked = true;
+  f.request("OK-1");
+  await f.tick();
+  assert.match(f.card(owner, "OK-1").text, /Projects · Shop/);
+  await f.round(11 * minute);
+  f.request("OK-2");
+  await f.tick();
+  assert.ok(f.card(owner, "OK-2"));
+  f.chats.get(group).kicked = false;
+  await f.round(11 * minute);
+  f.request("OK-3");
+  await f.tick();
+  assert.equal(asked(f, "Shop").length, 1);
+  await f.rpc("stopFeed");
+  f.request("OK-4");
+  await f.tick();
+  assert.ok(f.card(owner, "OK-4"));
+  // The card that is in the group already still takes the answer.
+  await f.press(group, asked(f, "Shop")[0], "Yes");
+  assert.equal(f.comments.at(-1).body, "Yes");
+});
+
+test("after a restart a request finds its topic at once", async (t) => {
+  const f = await feedWorld(t, withRequests);
+  f.request("OK-1");
+  f.request("OK-2", "thr_p");
+  await f.restart();
+  await f.settle();
+  assert.equal(asked(f, "Shop").length, 1);
+  assert.equal(asked(f, "Outside of projects").length, 1);
+  assert.equal(f.card(owner, "OK-1") ?? f.card(owner, "OK-2"), undefined);
+});
+
+test("requests stay in the dialog until the owner changes the setting", async (t) => {
+  const f = await feedWorld(t);
+  for (let n = 1; n <= 12; n++) f.request("OK-" + n);
+  await f.tick();
+  assert.equal(asked(f, "Shop").length, 0);
+  assert.equal((await f.feed()).requests, false);
+  const open = f.in(owner).filter((m) => m.labels.includes("Yes"));
+  assert.equal(open.length, 10);
+  await f.harness.behavior.setSettings({ requestsInTopics: true });
+  await f.settle();
+  // Those that have waited for a place come to the topic, the others stay.
+  assert.equal(asked(f, "Shop").length, 2);
+  assert.equal(f.in(owner).filter((m) => m.labels.includes("Yes")).length, 10);
+  await f.press(owner, open[0], "Yes");
+  assert.equal(f.comments.at(-1).body, "Yes");
 });
 
 test("everything in Russian", async (t) => {

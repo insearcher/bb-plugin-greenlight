@@ -33,7 +33,10 @@ export const rpcContract = defineRpcContract({
         }),
       ),
       feed: z
-        .object({ title: z.string(), topics: z.number(), lost: z.boolean() })
+        .object({
+          ...{ title: z.string(), topics: z.number() },
+          ...{ lost: z.boolean(), requests: z.boolean() },
+        })
         .optional(),
       paired: z.boolean(),
       link: link.optional(),
@@ -101,6 +104,13 @@ export default async function registerGreenlight(bb: BbPluginApi) {
         .regex(queuePattern, "A prefix like OK or a task key like OK-7"),
       default: "OK",
     },
+    requestsInTopics: {
+      type: "boolean",
+      label: "Requests in the topics of the projects",
+      description:
+        "For a group with all projects. Requests come to the topic of their project there and not to your own dialog. Everybody in the group sees them, and only you can answer. A topic that you mute hides its requests too.",
+      default: false,
+    },
     agentRules: {
       type: "boolean",
       label: "Tell agents about the queue",
@@ -156,6 +166,7 @@ export default async function registerGreenlight(bb: BbPluginApi) {
       language: languages.find((l) => l === active.language) ?? "en",
       quietHours: active.quietHours,
       timeZone: active.timeZone.trim(),
+      topics: active.requestsInTopics,
       address:
         reachable(active.bbAddress.trim()) ??
         reachable(bb.server.experimental_appUrl ?? undefined),
@@ -170,7 +181,11 @@ export default async function registerGreenlight(bb: BbPluginApi) {
       next.sharedBot !== previous.sharedBot
     )
       bot.wake();
-    else if (next.queue !== previous.queue) bot.look();
+    else if (
+      next.queue !== previous.queue ||
+      next.requestsInTopics !== previous.requestsInTopics
+    )
+      bot.look();
   });
 
   bb.agents.configure(({ origin }) => ({

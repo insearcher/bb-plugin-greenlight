@@ -65,11 +65,16 @@ The bot makes the topics itself: one for each project that has worked within a w
 
 A message makes no sound in the quiet hours, or when you have read it in BB already. The topic **Overview** shows the state of all projects in one message with links.
 
-Approval requests do not come to these topics. They stay in your dialog with the bot, or in the chat you have given to the project, so a muted topic does not hide one.
+Approval requests stay in your dialog with the bot, or in the chat you have given to the project, so a muted topic does not hide one. If you would rather have them next to the results, turn on **Requests in the topics of the projects** in the settings. Then:
+
+- A request comes to the topic of its project, and a project without a topic gets one. A project with a chat of its own keeps it.
+- Requests from threads outside of a project, or from threads of different projects, come to one more topic, **Outside of projects**.
+- A topic that you mute hides its requests too.
+- If the topic is gone or the bot cannot write there, the request comes to your dialog with a note. Cards that are in your dialog already stay there and work.
 
 A topic that you delete stays away. To get it back, send `/projects@your_bot` in the group again. To stop everything, use the settings page. The topics stay in Telegram then, and the bot goes on in them if you connect the same group again.
 
-**Everybody in the group sees the names of your projects, what your agents report and the address of your BB.** Threads outside of a project never appear there.
+**Everybody in the group sees the names of your projects, what your agents report and the address of your BB.** Threads outside of a project do not appear there, except for their requests when you turn on the setting above.
 
 ## When a new thread takes over
 
@@ -112,17 +117,18 @@ When `taken` is true, the update belongs to Greenlight: a button on its card, a 
 
 ## Settings
 
-| Setting                              | What it does                                                                                    |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| Bot key                              | The key from @BotFather. BB keeps it as a secret                                                |
-| Bot is on                            | Stops and starts the bot                                                                        |
-| Language of the bot                  | English or Russian                                                                              |
-| Bot of another plugin                | Uses a bot that another plugin already works with, see above                                    |
-| Queue                                | The prefix of a project in Tasks, `OK` by default. The key of one task, like `OK-7`, works too  |
-| Tell agents about the queue          | The rule for new sessions                                                                       |
-| Quiet hours                          | Cards come without a sound at this time, `23-9` by default                                      |
-| Time zone                            | For the quiet hours. When empty, the zone of the browser you connected the bot from             |
-| BB address for the Open in BB button | When empty, the address you connected the bot from. An address like `localhost` gives no button |
+| Setting                                | What it does                                                                                    |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Bot key                                | The key from @BotFather. BB keeps it as a secret                                                |
+| Bot is on                              | Stops and starts the bot                                                                        |
+| Language of the bot                    | English or Russian                                                                              |
+| Bot of another plugin                  | Uses a bot that another plugin already works with, see above                                    |
+| Queue                                  | The prefix of a project in Tasks, `OK` by default. The key of one task, like `OK-7`, works too  |
+| Tell agents about the queue            | The rule for new sessions                                                                       |
+| Quiet hours                            | Cards come without a sound at this time, `23-9` by default                                      |
+| Requests in the topics of the projects | Off. For a group with all projects, see above                                                   |
+| Time zone                              | For the quiet hours. When empty, the zone of the browser you connected the bot from             |
+| BB address for the Open in BB button   | When empty, the address you connected the bot from. An address like `localhost` gives no button |
 
 In a terminal, `bb greenlight status` shows the state, and `bb greenlight setup` gives the link for the owner. The state includes the projects with a chat of their own and the group with all projects.
 

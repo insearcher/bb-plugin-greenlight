@@ -17,7 +17,7 @@ A card answers only the request it shows. If the agent changes the text, the fil
 
 To give a project its own chat, add the bot to a group, send one command there and choose the project. Everybody in the group sees the requests, and still only you can answer. If the bot cannot write there, the request comes to your own dialog.
 
-To follow all projects, make the bot an administrator of a group with topics and send another command. It makes a topic for every live project, keeps a pinned card with its state up to date, and brings the results of its main threads. You decide in Telegram which topics make a sound.
+To follow all projects, make the bot an administrator of a group with topics and send another command. It makes a topic for every live project, keeps a pinned card with its state up to date, and brings the results of its main threads. You decide in Telegram which topics make a sound. If you like, the approval requests come to these topics too.
 
 At night cards come without a sound. The bot speaks English and Russian.
 

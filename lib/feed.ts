@@ -13,7 +13,14 @@ import {
   type RichText,
 } from "./article.ts";
 import type { Binding } from "./connection.ts";
-import { commandOf, line, menuLife, placeOf, type Command } from "./rooms.ts";
+import {
+  commandOf,
+  line,
+  menuLife,
+  placeOf,
+  type Command,
+  type Room,
+} from "./rooms.ts";
 import { news, type News } from "./store.ts";
 import {
   BotError,
@@ -94,6 +101,8 @@ type Spot = z.infer<typeof spotSchema>;
 type Topic = z.infer<typeof topicSchema>;
 type Saved = z.infer<typeof savedSchema>;
 const key = "feed";
+// The topic for requests that belong to no project.
+const outside = "";
 
 const member = z.object({
   status: z.string(),
@@ -148,6 +157,8 @@ export async function feed(
     address: () => string | undefined;
     // The threads that wait for an answer to a request in the queue.
     waiting: () => string[];
+    // Whether the owner wants the requests in these topics too.
+    requests: () => boolean;
     // The same bot, but a call that has begun ends also when the connection is
     // closed. Otherwise nobody would know what has arrived.
     lasting: Api;
@@ -335,24 +346,26 @@ export async function feed(
     shown.delete(spot);
   }
 
+  async function open(s: Saved, spot: Spot, name: string) {
+    if (spot.topic || spot.removed) return;
+    spot.topic = await make(s, spot, name, async () => {
+      const answer = await floodWait(
+        ...([signal, 60, () => state === s] as const),
+        () =>
+          paced(s)("createForumTopic", {
+            ...{ chat_id: s.chat, name: clip(name, 128) },
+          }),
+      );
+      return made.parse(answer).message_thread_id;
+    });
+    if (spot.topic) await save(s);
+  }
   // The card of a topic stays in its place, and a new text makes no sound.
   async function show(s: Saved, spot: Spot, body: Article, name: string) {
     const text = JSON.stringify(body);
     if (spot.removed || (spot.card && shown.get(spot) === text)) return;
-    if (!spot.topic) {
-      spot.topic = await make(s, spot, name, async () => {
-        const answer = await floodWait(
-          ...([signal, 60, () => state === s] as const),
-          () =>
-            paced(s)("createForumTopic", {
-              ...{ chat_id: s.chat, name: clip(name, 128) },
-            }),
-        );
-        return made.parse(answer).message_thread_id;
-      });
-      if (!spot.topic) return;
-      await save(s);
-    }
+    await open(s, spot, name);
+    if (!spot.topic) return;
     if (spot.card)
       try {
         await into(s, spot)("editMessageText", {
@@ -649,6 +662,8 @@ export async function feed(
       const body = article([paragraph(t().starting)]);
       await apart(s, show(s, s.overview, body, t().overview));
     }
+    const extra = s.topics.find((x) => x.project === outside);
+    if (extra) await apart(s, open(s, extra, extra.name));
     for (const n of queue.due()) {
       if (state !== s) return;
       await post(s, n);
@@ -787,8 +802,44 @@ export async function feed(
     await save(state);
   }
 
+  // Whether requests come to this group.
+  const asks = (chat?: number) =>
+    !!state && options.requests() && (!chat || state.chat === chat);
   return {
     tick,
+    asks,
+    // The topic for a request. When it is not there yet, it is made now, and
+    // without it the request comes to the owner's dialog.
+    async room(project: string | undefined): Promise<Room | undefined> {
+      const s = state;
+      if (!s || !asks()) return;
+      if (project && !names.has(project)) await readNames().catch(() => {});
+      const id = project && names.has(project) ? project : outside;
+      let topic = s.topics.find((x) => x.project === id);
+      if (!topic) {
+        topic = { project: id, name: names.get(id) ?? t().outside };
+        s.topics.push(topic);
+      }
+      if (!topic.topic && !topic.removed) {
+        dirty.add(id);
+        looked.delete(id);
+        await running;
+        await tick();
+      }
+      if (!topic.topic || state !== s) return;
+      return {
+        ...{ project: id, name: topic.name, chat: s.chat, topic: topic.topic },
+        title: line(s.title + " · " + topic.name, 200),
+      };
+    },
+    // Telegram has taken a request there, or has refused it: the topic may have
+    // been deleted.
+    async mark(project: string, error?: unknown) {
+      const topic = state?.topics.find((x) => x.project === project);
+      if (!state || !topic) return;
+      if (error) await removed(state, topic, error);
+      else revived.delete(topic);
+    },
     // The round that has begun, to let it end before the next connection.
     idle: () => running,
     status: (): FeedStatus | undefined =>
@@ -796,6 +847,7 @@ export async function feed(
         title: state.title,
         topics: state.topics.filter((x) => x.topic).length,
         lost: !!state.lost,
+        requests: asks(),
       },
     // The topics stay in the group. The bot finds them again when the owner
     // connects it once more.
