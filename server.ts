@@ -32,6 +32,9 @@ export const rpcContract = defineRpcContract({
           lost: z.boolean(),
         }),
       ),
+      feed: z
+        .object({ title: z.string(), topics: z.number(), lost: z.boolean() })
+        .optional(),
       paired: z.boolean(),
       link: link.optional(),
     }),
@@ -50,6 +53,8 @@ export const rpcContract = defineRpcContract({
     input: z.object({ project: z.string() }),
     output: z.null(),
   },
+  // The group with all projects gets no more news. Its topics stay there.
+  stopFeed: { input: z.null(), output: z.null() },
   // For a plugin that shares its bot, see the README.
   receive: {
     input: z.object({ update: z.json() }),
@@ -201,6 +206,10 @@ export default async function registerGreenlight(bb: BbPluginApi) {
     },
     async disconnect({ project }) {
       await bot.disconnect(project);
+      return null;
+    },
+    async stopFeed() {
+      await bot.stopFeed();
       return null;
     },
   });

@@ -35,13 +35,19 @@ export type Row = Content & {
 };
 const recordLife = 30 * 24 * 3600_000;
 
-// Cards by the version of their request. Never the text of the request.
-export type Store = ReturnType<typeof store>;
-export function store(bb: BbPluginApi) {
+function database(bb: BbPluginApi) {
   const db = bb.storage.database();
   bb.storage.migrate(db, [
     "CREATE TABLE requests(id TEXT PRIMARY KEY, request TEXT UNIQUE NOT NULL, due INTEGER NOT NULL, state TEXT NOT NULL, payload TEXT NOT NULL)",
+    "CREATE TABLE news(id INTEGER PRIMARY KEY, thread TEXT NOT NULL, project TEXT NOT NULL, title TEXT NOT NULL, failed INTEGER NOT NULL, at INTEGER NOT NULL, due INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, told INTEGER NOT NULL DEFAULT 0, text TEXT)",
   ]);
+  return db;
+}
+
+// Cards by the version of their request. Never the text of the request.
+export type Store = ReturnType<typeof store>;
+export function store(bb: BbPluginApi) {
+  const db = database(bb);
   const insert = db.prepare(
     "INSERT INTO requests(id,request,due,state,payload) VALUES(?,?,?,'wait',?)",
   );
@@ -84,6 +90,69 @@ export function store(bb: BbPluginApi) {
     in: (state: RowState) => byState.all(state).flatMap((x) => row(x) ?? []),
     save,
     purge: () => void purge.run(Date.now() - recordLife),
-    clear: () => void db.prepare("DELETE FROM requests").run(),
+    clear: () => void db.exec("DELETE FROM requests; DELETE FROM news"),
+  };
+}
+
+const newsSchema = z.object({
+  id: z.int(),
+  thread: z.string(),
+  project: z.string(),
+  title: z.string(),
+  failed: z.int().transform(Boolean),
+  at: z.int(),
+  due: z.int(),
+  tries: z.int(),
+  text: z.string(),
+});
+export type News = z.infer<typeof newsSchema>;
+const newsLife = 12 * 3600_000;
+// What the threads of the projects have said, until Telegram takes it. Then the
+// text goes, and only the time stays, so that nothing is told twice.
+export function news(bb: BbPluginApi) {
+  const db = database(bb);
+  const insert = db.prepare(
+    "INSERT INTO news(thread,project,title,failed,at,due,text) VALUES(?,?,?,?,?,?,?)",
+  );
+  const due = db.prepare(
+    "SELECT * FROM news WHERE text IS NOT NULL AND due<=? ORDER BY at, id",
+  );
+  const last = db.prepare("SELECT max(at) AS at FROM news WHERE thread=?");
+  const done = db.prepare("UPDATE news SET text=NULL, told=? WHERE id=?");
+  const again = db.prepare("UPDATE news SET due=?, tries=tries+? WHERE id=?");
+  const late = db.prepare("UPDATE news SET text=NULL WHERE at<?");
+  const old = db.prepare("DELETE FROM news WHERE at<?");
+  const repeated = db.prepare(
+    "UPDATE news SET text=NULL WHERE thread=? AND failed=1",
+  );
+  const latest = db.prepare(
+    "SELECT failed FROM news WHERE thread=? AND id<? AND (told=1 OR failed=0) ORDER BY id DESC LIMIT 1",
+  );
+  return {
+    // A thread that fails again and again has one failure to tell.
+    add(n: Omit<News, "id" | "tries">) {
+      if (n.failed) repeated.run(n.thread);
+      insert.run(
+        ...[n.thread, n.project, n.title, Number(n.failed), n.at, n.due],
+        n.text,
+      );
+    },
+    // The owner knows that this thread has failed, and nothing else has come
+    // since then.
+    knownFailure: ({ thread, id }: News) =>
+      z.object({ failed: z.literal(1) }).safeParse(latest.get(thread, id))
+        .success,
+    due: () => due.all(Date.now()).map((x) => newsSchema.parse(x)),
+    // When this thread has said something for the last time.
+    last: (thread: string) =>
+      z.object({ at: z.int().nullable() }).parse(last.get(thread)).at ?? 0,
+    done: (id: number, told = false) => void done.run(Number(told), id),
+    again: (id: number, due: number, tried = true) =>
+      void again.run(due, Number(tried), id),
+    purge() {
+      late.run(Date.now() - newsLife);
+      old.run(Date.now() - 2 * newsLife);
+    },
+    clear: () => void db.prepare("DELETE FROM news").run(),
   };
 }

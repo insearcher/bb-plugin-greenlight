@@ -33,7 +33,12 @@ const taskPage = z.object({
   nextCursor: z.string().nullable(),
 });
 const fileList = z.object({ attachments: z.array(fileSchema) });
-const project = z.object({ id: z.string(), prefix: z.string() });
+const project = z.object({
+  id: z.string(),
+  prefix: z.string(),
+  // The project in BB that this board belongs to.
+  linkedBbProjectId: z.string().nullish(),
+});
 export type Task = z.infer<typeof taskSchema>;
 export type TaskFile = z.infer<typeof fileSchema>;
 // What the owner is asked to approve. The version changes with any part of it.
@@ -70,10 +75,25 @@ export function tracker(bb: BbPluginApi, signal?: AbortSignal) {
       outputSchema,
       signal,
     });
+  const boards = async () =>
+    (await call("listProjects", {}, z.object({ projects: z.array(project) })))
+      .projects;
   const projectOf = async (prefix: string) =>
-    (
-      await call("listProjects", {}, z.object({ projects: z.array(project) }))
-    ).projects.find((p) => p.prefix === prefix);
+    (await boards()).find((p) => p.prefix === prefix);
+  async function tasksOf(projectId: string, statuses: string[]) {
+    const tasks: Task[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await call(
+        "listTasks",
+        { projectId, statuses, cursor },
+        taskPage,
+      );
+      tasks.push(...page.tasks);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    return tasks;
+  }
   const comments = async (taskId: string) =>
     (
       await call(
@@ -101,18 +121,20 @@ export function tracker(bb: BbPluginApi, signal?: AbortSignal) {
       }
       const found = await projectOf(queue);
       if (!found) throw new QueueError("noQueue");
-      const tasks: Task[] = [];
-      let cursor: string | undefined;
-      do {
-        const page = await call(
-          "listTasks",
-          { projectId: found.id, statuses: ["in_review"], cursor },
-          taskPage,
-        );
-        tasks.push(...page.tasks);
-        cursor = page.nextCursor ?? undefined;
-      } while (cursor);
-      return tasks;
+      return tasksOf(found.id, ["in_review"]);
+    },
+    // What is open on the board of a project in BB, if it has one.
+    async board(bbProject: string) {
+      const found = (await boards()).filter(
+        (p) => p.linkedBbProjectId === bbProject,
+      );
+      if (!found.length) return;
+      const open = await Promise.all(
+        found.map(({ id }) => tasksOf(id, ["in_progress", "todo"])),
+      );
+      const all = open.flat();
+      const doing = all.filter((x) => x.status === "in_progress").length;
+      return { doing, todo: all.length - doing };
     },
     // A task waits for the owner while it is in review and an agent has had
     // the last word. BB Tasks sends the answer to the author of that comment.

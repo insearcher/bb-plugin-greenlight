@@ -37,6 +37,7 @@ const group = z.object({
   type: z.enum(["group", "supergroup"]),
   title: z.string().default(""),
   username: z.string().optional(),
+  is_forum: z.boolean().optional(),
 });
 const command = z.object({
   message_id: positive,
@@ -77,11 +78,32 @@ export const placeOf = (m: {
   chat: m.chat.id,
   ...(m.is_topic_message && { topic: m.message_thread_id }),
 });
-const menuLife = 15 * 60_000;
+export const menuLife = 15 * 60_000;
 // Telegram takes up to a hundred buttons.
 const maxProjects = 90;
-const line = (text: string, limit: number) =>
+export const line = (text: string, limit: number) =>
   clip(text.replace(/[\p{C}\p{Zl}\p{Zp}\s]+/gu, " ").trim(), limit);
+
+// The owner's command to this bot. In a group everybody can write one.
+export type Command = z.infer<typeof command>;
+export function commandOf(
+  raw: unknown,
+  name: string,
+  username: string,
+  ownerId: number,
+): { from: "owner" | "other" | "nobody"; m: Command } | undefined {
+  const m = command.safeParse(raw).data;
+  const words = m && /^\/(\w+)(?:@(\w+))?$/.exec(m.text.trim());
+  if (words?.[1].toLowerCase() !== name) return;
+  const bot = (words[2] ?? username).toLowerCase();
+  if (bot !== username.toLowerCase()) return;
+  if (m!.sender_chat === undefined && m!.from.id === ownerId)
+    return { from: "owner", m: m! };
+  // Other people's commands are of interest only when they name the bot.
+  if (!words[2] || m!.chat.type === "private") return;
+  // Nobody can tell which administrator has written an anonymous one.
+  return { from: m!.sender_chat === undefined ? "other" : "nobody", m: m! };
+}
 
 // Which project asks in which chat. The owner chooses it in Telegram: a command
 // in the group or the topic, then a button in the owner's own dialog, so the
@@ -282,19 +304,14 @@ export async function rooms(
       save(list.filter((r) => r.project !== project)),
     // The owner's command in the chat where the requests should come.
     command(raw: unknown) {
-      const m = command.safeParse(raw).data;
-      const words = m && /^\/approvals(?:@(\w+))?$/i.exec(m.text.trim());
-      const bot = (words?.[1] ?? username).toLowerCase();
-      if (!words || bot !== username.toLowerCase()) return;
-      const owner = m.sender_chat === undefined && m.from.id === ownerId;
-      // Other people's commands are of interest only when they name the bot.
-      if (!owner && (!words[1] || m.chat.type === "private")) return;
-      // Nobody can tell which administrator has written this.
-      if (m.sender_chat !== undefined)
-        return async () => {
+      const found = commandOf(raw, "approvals", username, ownerId);
+      if (!found) return;
+      const { from, m } = found;
+      if (from === "owner") return () => offer(m);
+      return async () => {
+        if (from === "nobody")
           await say(placeOf(m), texts().rooms.anonymous, m.message_id);
-        };
-      return owner ? () => offer(m) : async () => {};
+      };
     },
     click(raw: unknown) {
       const c = choice.safeParse(raw).data;

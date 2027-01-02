@@ -1,11 +1,17 @@
-import { Lexer, type Token, type MarkedToken, type Tokens } from "marked";
+import {
+  Lexer,
+  walkTokens,
+  type Token,
+  type MarkedToken,
+  type Tokens,
+} from "marked";
 
 // https://core.telegram.org/bots/api#rich-message-limits
 // Telegram counts the rendered Unicode characters, not the Markdown bytes.
 const articleLimit = 32_768;
 const blockLimit = 500;
 const columnLimit = 20;
-type RichText =
+export type RichText =
   | string
   | RichText[]
   | { type: "bold" | "italic" | "strikethrough" | "code"; text: RichText }
@@ -67,6 +73,10 @@ function inline(tokens: Token[], depth: number): RichText {
         break;
       case "link": {
         const url = webLink(token.href);
+        if (!url && "local" in token) {
+          values.push(inline(token.tokens, depth + 1));
+          break;
+        }
         values.push(
           url && token.text.trim()
             ? { type: "url", url, text: inline(token.tokens, depth + 1) }
@@ -306,11 +316,16 @@ function blocks(tokens: Token[], depth = 1): Block[] {
 }
 
 // One or more messages with the same content as the Markdown.
-export function articles(markdown: string): Article[] {
+export function articles(
+  markdown: string,
+  prepare?: (token: Token) => void,
+): Article[] {
   const raw = markdown.replace(/\r\n?/g, "\n").trim() || "…";
   let content: Block[];
   try {
-    content = blocks(Lexer.lex(raw, { gfm: true }));
+    const tokens = Lexer.lex(raw, { gfm: true });
+    if (prepare) walkTokens(tokens, prepare);
+    content = blocks(tokens);
   } catch {
     content = [];
   }
@@ -319,13 +334,84 @@ export function articles(markdown: string): Article[] {
   );
   // A standalone Markdown separator, empty fence or reference definition
   // is still a text. Avoid submitting an empty message to Telegram.
-  return (packed.length ? packed : literalBlocks(raw).map((b) => [b])).map(
-    (blocks) => ({
-      blocks,
-      skip_entity_detection: true,
-    }),
-  );
+  const rest = prepare ? [[]] : literalBlocks(raw).map((b) => [b]);
+  return (packed.length ? packed : rest).map((blocks) => ({
+    blocks,
+    skip_entity_detection: true,
+  }));
 }
+
+// What an agent writes for the chat of BB, outside of BB: a link to a file or a
+// thread opens nothing, so only its label stays, and embedded pages go.
+const outside = (thread: string) => (token: Token) => {
+  if (token.type === "link" && !webLink(token.href))
+    Object.assign(token, { local: true });
+  else if (token.type === "code" && /^inline-vis\b/.test(token.lang ?? ""))
+    token.text = "";
+  else if (token.type === "text" && !token.tokens)
+    token.text = token.text.replace(
+      /@thread:thr_\w+(?:#msg=\d+)?/g,
+      () => thread,
+    );
+};
+// The beginning of such a text, cut between two blocks if possible.
+export function beginning(markdown: string, limit: number, thread: string) {
+  // A directive is a line of its own, but not inside of a code block.
+  const text = markdown
+    .replace(/\r\n?/g, "\n")
+    .split(/^(```[^]*?^```|~~~[^]*?^~~~)/m)
+    .map((part, i) =>
+      i % 2 ? part : part.replace(/^::[\w-]+\{[^\n]*\}[ \t]*$/gm, ""),
+    )
+    .join("");
+  const [{ blocks }, ...others] = articles(text, outside(thread));
+  // All of it was something to look at in BB.
+  if (!blocks.length || !text.trim()) return { blocks: [], cut: true };
+  const taken: Block[] = [];
+  let left = limit;
+  for (const block of blocks) {
+    const { chars } = blockCost(block);
+    if (chars > left) {
+      if (!taken.length)
+        taken.push(
+          block.type === "paragraph" || block.type === "pre"
+            ? { ...block, text: sliceText(block.text, 0, limit) }
+            : { type: "paragraph", text: clip(wordsOf(block), limit) },
+        );
+      return { blocks: taken, cut: true };
+    }
+    left -= chars;
+    taken.push(block);
+  }
+  return { blocks: taken, cut: others.length > 0 };
+}
+function wordsOf(block: Block): string {
+  switch (block.type) {
+    case "divider":
+      return "";
+    case "blockquote":
+      return block.blocks.map(wordsOf).join(" ");
+    case "list":
+      return block.items.flatMap((i) => i.blocks.map(wordsOf)).join(" ");
+    case "table":
+      return block.cells
+        .flat()
+        .map((cell) => textOf(cell.text))
+        .join(" ");
+    default:
+      return textOf(block.text);
+  }
+}
+// One line that tells what a text is about.
+export const gist = (markdown: string, limit: number, thread: string) =>
+  clip(
+    beginning(markdown, limit, thread)
+      .blocks.map(wordsOf)
+      .join(" ")
+      .replace(/\s+/gu, " ")
+      .trim(),
+    limit,
+  );
 
 // Untrusted text as it is, without links or mentions.
 export function literalArticle(text: string): Article {

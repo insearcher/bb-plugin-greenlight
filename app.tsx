@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { definePluginApp, useRpc } from "@get-bb/plugin-sdk/app";
 import type { z } from "zod";
-import { roomLine, statusLines, texts } from "./lib/texts";
+import { feedLine, roomLine, statusLines, texts } from "./lib/texts";
 import type { rpcContract } from "./server";
 
 type Setup = z.infer<(typeof rpcContract)["setup"]["output"]>;
@@ -102,11 +102,13 @@ function Connection() {
         </>
       ) : (
         <>
-          {statusLines({ ...setup, rooms: [] }).map((line, i) => (
-            <p key={i} className={i ? "text-xs text-subtle-foreground" : ""}>
-              {line}
-            </p>
-          ))}
+          {statusLines({ ...setup, rooms: [], feed: undefined }).map(
+            (line, i) => (
+              <p key={i} className={i ? "text-xs text-subtle-foreground" : ""}>
+                {line}
+              </p>
+            ),
+          )}
           {trouble === "noQueue" && !setup.queue.includes("-") && (
             <Action onClick={() => void run(() => rpc.call("createQueue"))}>
               {t.createQueue}
@@ -138,6 +140,28 @@ function Connection() {
                   </Action>
                 </div>
               ))}
+            </div>
+          )}
+          {setup.paired && state === "running" && bot && (
+            <div className="space-y-2 border-t border-border pt-3">
+              <p className="font-medium">{t.feedTitle}</p>
+              {setup.feed ? (
+                <div className="flex items-center justify-between gap-2">
+                  <p className={setup.feed.lost ? "text-destructive-text" : ""}>
+                    {feedLine(all, setup.feed)}
+                  </p>
+                  <Action
+                    label={t.disconnect + ": " + t.feedTitle}
+                    onClick={() => void run(() => rpc.call("stopFeed"))}
+                  >
+                    {t.disconnect}
+                  </Action>
+                </div>
+              ) : (
+                <p className="text-xs text-subtle-foreground">
+                  {all.feed.howTo(bot.username)}
+                </p>
+              )}
             </div>
           )}
           {setup.paired &&

@@ -14,11 +14,31 @@ export class BotError extends Error {
     public delay = 0,
     // The new ID of a group that has become a supergroup.
     public moved?: number,
-    // An edit that changes nothing: the message is there.
-    public same = false,
+    public reason?: Reason,
   ) {
     super("Telegram API " + code);
   }
+  get same() {
+    return this.reason === "same";
+  }
+}
+// The few failures that mean something of their own: an edit that changes
+// nothing, a message or a topic that is not there any more, a group that is
+// closed to the bot, and a request that has never left this machine.
+type Reason = "same" | "missing" | "gone" | "denied" | "unsent";
+function reasonOf(code: number, text = ""): Reason | undefined {
+  if (/\bmessage is not modified\b/.test(text)) return "same";
+  if (/message to edit not found|MESSAGE_ID_INVALID/i.test(text))
+    return "missing";
+  if (/message thread not found|TOPIC_(?:DELETED|ID_INVALID)/i.test(text))
+    return "gone";
+  if (
+    code === 403 ||
+    /chat not found|not enough rights|(?:no|need administrator) rights|not a (?:forum|member)|access the chat|ADMIN_REQUIRED|WRITE_FORBIDDEN/i.test(
+      text,
+    )
+  )
+    return "denied";
 }
 export const failureCode = (error: unknown) =>
   error instanceof BotError && error.code ? String(error.code) : "no answer";
@@ -86,8 +106,10 @@ export function botApi(token: string, signal: AbortSignal): Api {
         signal: AbortSignal.any([signal, timeout]),
       },
       /^get(?!Updates$)/.test(method),
-    ).catch(() => undefined);
-    if (!response) throw new BotError(0);
+    ).catch((error) => {
+      const unsent = error instanceof TypeError && neverSent(error);
+      throw new BotError(0, 0, undefined, unsent ? "unsent" : undefined);
+    });
     const data = envelope.safeParse(
       await response.json().catch(() => undefined),
     ).data;
@@ -97,7 +119,7 @@ export function botApi(token: string, signal: AbortSignal): Api {
         response.status,
         data?.parameters?.retry_after,
         data?.parameters?.migrate_to_chat_id,
-        /\bmessage is not modified\b/.test(data?.description ?? ""),
+        reasonOf(response.status, data?.description),
       );
     return data.result;
   };
@@ -107,7 +129,7 @@ const positive = z.int().positive();
 const slowdown = z.object({ code: z.literal(429), delay: positive });
 // Only an explicit rejection with a short pause is safe to repeat. After a
 // network failure the message may be in the chat already.
-async function floodWait<T>(
+export async function floodWait<T>(
   signal: AbortSignal,
   longest: number,
   allowed: () => boolean,
@@ -170,6 +192,20 @@ export const messages =
       throw Error("Unexpected receipt");
     return sent.message_id;
   };
+// Telegram may dislike the address of this BB or something in the text. Then
+// the next, simpler version of the same message goes out.
+export async function firstAccepted<T>(
+  send: (body: Record<string, unknown>) => Promise<T>,
+  [body, ...others]: Record<string, unknown>[],
+): Promise<T> {
+  try {
+    return await send(body);
+  } catch (error) {
+    const plain = error instanceof BotError && error.code === 400;
+    if (!others.length || !plain || error.moved || error.reason) throw error;
+    return firstAccepted(send, others);
+  }
+}
 export const directMessages = (api: Api, person: number, signal: AbortSignal) =>
   messages(api, { chat: person }, signal);
 

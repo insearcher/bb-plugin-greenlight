@@ -76,6 +76,71 @@ const en = {
       title +
       ": Telegram did not accept the last card there, it came to your dialog with the bot. Check that the bot is in the group and may write.",
   },
+  feed: {
+    overview: "Overview",
+    howTo: (bot: string) =>
+      "One group can show all your projects, each in a topic of its own. Turn on topics in the group, make the bot an administrator who may manage topics and pin messages, and send /projects@" +
+      bot +
+      " there.",
+    noTopics: (title: string, bot: string) =>
+      "“" +
+      title +
+      "” has no topics. Turn them on in the settings of the group and send /projects@" +
+      bot +
+      " again.",
+    rights: (title: string, bot: string) =>
+      "I need two rights in “" +
+      title +
+      "”: to manage topics and to pin messages. Make me an administrator with these rights and send /projects@" +
+      bot +
+      " again.",
+    choose: (title: string) =>
+      "Show the state and the results of all projects in “" + title + "”?",
+    people: (count: number) =>
+      "People in this group, with you and the bot: " + count + ".",
+    warning:
+      "All of them will see the names of your projects, what your agents report and the address of your BB. I make a topic for every project that has worked within a week, and for others when they start.",
+    connect: "Connect",
+    connected: (title: string, bot: string) =>
+      "Done. The topics will appear in “" +
+      title +
+      "” within a few minutes. Mute and unmute each of them in Telegram as you like. When you delete a topic, it stays away until you send /projects@" +
+      bot +
+      " there again. You can disconnect everything in the settings of Greenlight in BB.",
+    failedNow: "That did not work. Send the command in the group again.",
+    starting: "I am looking at your projects.",
+    empty: "No project has worked within a week.",
+    checked: (time: string) => "Checked: " + time,
+    working: (count: number) => "working: " + count,
+    waiting: (count: number) => "waiting for you: " + count,
+    broken: (count: number) => "stopped with an error: " + count,
+    quiet: (time: string) => "quiet since " + time,
+    idle: "Nobody is working now.",
+    last: (time: string) => "Latest result, " + time + ":",
+    board: (doing: number, todo: number) =>
+      "On the board: in progress " + doing + ", to do " + todo + ".",
+    failed: "The thread has stopped with an error.",
+    cut: "The rest is in BB.",
+    thread: "a thread",
+    unconfirmed: (name: string, bot: string) =>
+      "Telegram did not confirm the topic “" +
+      name +
+      "”, so I have stopped trying. To try again, send /projects@" +
+      bot +
+      " in the group. If the topic is there already, delete it first.",
+    line: (title: string, count: number) =>
+      "All projects → " + title + " · topics: " + count,
+    lost: (title: string) =>
+      "All projects → " +
+      title +
+      ": Telegram does not let the bot write there. Check that it is an administrator who may manage topics and pin messages.",
+    lostNow: (title: string, bot: string) =>
+      "I cannot write to “" +
+      title +
+      "” any more, so there is no news of your projects. Check that I am an administrator there who may manage topics and pin messages. I try again every ten minutes, or at once when you send /projects@" +
+      bot +
+      " there.",
+  },
   state: {
     off: "The bot is switched off in the settings.",
     key: "Paste the key of your bot in the settings of this plugin.",
@@ -104,6 +169,7 @@ const en = {
       ". They will be sent again.",
   },
   page: {
+    feedTitle: "All projects in one group",
     roomsTitle: "Projects with a chat of their own",
     disconnect: "Disconnect",
     title: "Connection",
@@ -209,6 +275,69 @@ const ru: Texts = {
       title +
       ": Telegram не принял там последнюю карточку, она пришла в личный чат с ботом. Проверьте, что бот в группе и может писать.",
   },
+  feed: {
+    overview: "Обзор",
+    howTo: (bot) =>
+      "В одной группе можно видеть все проекты, каждый в своей теме. Включите в группе темы, сделайте бота администратором с правами на управление темами и закрепление сообщений и отправьте там /projects@" +
+      bot +
+      ".",
+    noTopics: (title, bot) =>
+      "В «" +
+      title +
+      "» не включены темы. Включите их в настройках группы и ещё раз отправьте /projects@" +
+      bot +
+      ".",
+    rights: (title, bot) =>
+      "В «" +
+      title +
+      "» мне нужны два права: управление темами и закрепление сообщений. Сделайте меня администратором с этими правами и ещё раз отправьте /projects@" +
+      bot +
+      ".",
+    choose: (title) =>
+      "Показывать состояние и итоги всех проектов в «" + title + "»?",
+    people: (count) => "Участников в группе, считая вас и бота: " + count + ".",
+    warning:
+      "Все они увидят названия проектов, отчёты агентов и адрес вашего BB. Я создам тему для каждого проекта, который работал за последнюю неделю, а для остальных — когда они начнут работать.",
+    connect: "Подключить",
+    connected: (title, bot) =>
+      "Готово. Темы появятся в «" +
+      title +
+      "» в течение нескольких минут. Звук каждой включайте и выключайте в Telegram. Удалённую тему я не создам заново, пока вы ещё раз не отправите там /projects@" +
+      bot +
+      ". Отключить всё можно в настройках Greenlight в BB.",
+    failedNow: "Не получилось. Отправьте команду в группе ещё раз.",
+    starting: "Смотрю, что происходит в проектах.",
+    empty: "За последнюю неделю ни один проект не работал.",
+    checked: (time) => "Проверено: " + time,
+    working: (count) => "работают: " + count,
+    waiting: (count) => "ждут вас: " + count,
+    broken: (count) => "остановились с ошибкой: " + count,
+    quiet: (time) => "тихо с " + time,
+    idle: "Сейчас никто не работает.",
+    last: (time) => "Последний итог, " + time + ":",
+    board: (doing, todo) =>
+      "На доске: в работе " + doing + ", к выполнению " + todo + ".",
+    failed: "Тред остановился с ошибкой.",
+    cut: "Продолжение в BB.",
+    thread: "тред",
+    unconfirmed: (name, bot) =>
+      "Telegram не подтвердил тему «" +
+      name +
+      "», и я перестал пробовать. Чтобы попробовать ещё раз, отправьте в группе /projects@" +
+      bot +
+      ". Если тема уже появилась, сначала удалите её.",
+    line: (title, count) => "Все проекты → " + title + " · тем: " + count,
+    lost: (title) =>
+      "Все проекты → " +
+      title +
+      ": Telegram не даёт боту писать туда. Проверьте, что он администратор с правами на управление темами и закрепление сообщений.",
+    lostNow: (title, bot) =>
+      "Больше не могу писать в «" +
+      title +
+      "», поэтому новостей о проектах нет. Проверьте, что я там администратор с правами на управление темами и закрепление сообщений. Пробую снова каждые десять минут или сразу, если отправить там /projects@" +
+      bot +
+      ".",
+  },
   state: {
     off: "Бот выключен в настройках.",
     key: "Вставьте ключ бота в настройках этого плагина.",
@@ -235,6 +364,7 @@ const ru: Texts = {
       "Telegram не подтвердил карточки: " + count + ". Отправлю их ещё раз.",
   },
   page: {
+    feedTitle: "Все проекты в одной группе",
     roomsTitle: "Проекты с отдельным чатом",
     disconnect: "Отключить",
     title: "Подключение",
@@ -288,6 +418,8 @@ export type RoomStatus = {
   title: string;
   lost: boolean;
 };
+// The group that shows all projects.
+export type FeedStatus = { title: string; topics: number; lost: boolean };
 export type Status = {
   language: Language;
   state: State;
@@ -298,16 +430,22 @@ export type Status = {
   open: number;
   unsent: number;
   rooms: RoomStatus[];
+  feed?: FeedStatus;
 };
 export const roomLine = (t: Texts, { name, title, lost }: RoomStatus) =>
   t.rooms[lost ? "lost" : "line"](name, title);
+export const feedLine = (t: Texts, { title, topics, lost }: FeedStatus) =>
+  lost ? t.feed.lost(title) : t.feed.line(title, topics);
 // The same lines on the settings page and in the terminal.
 export function statusLines(status: Status) {
-  const { language, state, bot, queue, trouble, open, unsent, rooms } = status;
+  const { language, state, bot, queue, trouble, open, unsent, rooms, feed } =
+    status;
   const t = texts[language];
   const first =
     state === "running" ? t.state.running(bot?.username ?? "") : t.state[state];
-  if (!["running", "retrying"].includes(state) || !queue) return [first];
+  if (!["running", "retrying"].includes(state)) return [first];
+  const all = feed ? [feedLine(t, feed)] : [];
+  if (!queue) return [first, ...all];
   return [
     first,
     trouble === "noQueue"
@@ -317,5 +455,6 @@ export function statusLines(status: Status) {
         : t.queue.open(queue, open),
     ...(unsent ? [t.queue.unsent(unsent)] : []),
     ...rooms.map((room) => roomLine(t, room)),
+    ...all,
   ];
 }

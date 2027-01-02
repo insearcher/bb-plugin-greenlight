@@ -147,3 +147,46 @@ test("the page lists the projects with a chat and disconnects one", async (t) =>
     ["proj_b"],
   );
 });
+
+test("the page shows the group with all projects and disconnects it", async (t) => {
+  const f = await pluginWorld(t);
+  const open = () => {
+    const page = renderSlot(
+      app.settingsSections[0],
+      {},
+      {
+        rpc: Object.fromEntries(
+          ["setup", "stopFeed"].map((m) => [
+            m,
+            (input) => f.rpc(m, input ?? null),
+          ]),
+        ),
+      },
+    );
+    t.after(() => page.unmount());
+    return page;
+  };
+  const text = (page) => page.container.textContent;
+  await f.ready();
+  const empty = open();
+  await waitFor(() =>
+    assert.match(text(empty), /send \/projects@test_bot there/),
+  );
+  empty.unmount();
+  const topic = { topic: 7, card: 8 };
+  await f.bb.storage.kv.set("feed", {
+    ...{ botId, ownerId: person.id, chat: -1005, title: "Work" },
+    ...{ alive: Date.now(), overview: topic },
+    topics: [{ ...topic, project: "proj_a", name: "Shop" }],
+  });
+  await f.restart();
+  await f.ready();
+  const page = open();
+  await waitFor(() => assert.match(text(page), /All projects → Work/));
+  fireEvent.click(
+    page.getByRole("button", { name: "Disconnect: All projects in one group" }),
+  );
+  await waitFor(() => assert.doesNotMatch(text(page), /All projects → Work/));
+  assert.match(text(page), /send \/projects@test_bot there/);
+  assert.equal((await f.rpc("setup")).feed, undefined);
+});

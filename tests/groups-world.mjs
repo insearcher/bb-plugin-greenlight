@@ -43,9 +43,16 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
   const pins = {};
   const archived = new Set();
   const told = [];
+  // What else BB knows about a thread, and what it has said last.
+  const info = {};
+  const said = {};
   const thread = (id) => ({
     ...{ id, projectId: threads[id], pinnedAt: pins[id] ?? null },
     archivedAt: archived.has(id) ? 1 : null,
+    ...{ title: "Thread " + id, titleFallback: null, originPluginId: null },
+    ...{ parentThreadId: null, visibility: "visible", status: "idle" },
+    ...{ hasPendingInteraction: false, statusChangedAt: 1 },
+    ...{ latestAttentionAt: 1, lastReadAt: null, ...info[id] },
   });
   const { bb, harness } = createFakePluginHost({
     pluginId: "greenlight",
@@ -76,12 +83,19 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
           archived: old,
           hasParent,
         }) => {
-          assert.deepEqual([old, hasParent], [false, false]);
-          if (flags.noThreads) throw Error("BB is down");
+          assert.equal(old, false);
+          if (flags.noThreads || flags.broken?.includes(projectId))
+            throw Error("BB is down");
           return Object.keys(threads)
-            .filter((id) => threads[id] === projectId && !archived.has(id))
+            .filter((id) => !projectId || threads[id] === projectId)
+            .filter((id) => !archived.has(id))
             .map(thread)
+            .filter((x) => hasParent !== false || !x.parentThreadId)
             .slice(offset, offset + limit);
+        },
+        output: async ({ threadId }) => {
+          if (flags.noOutput) throw Error("BB is down");
+          return { output: said[threadId] ?? null };
         },
         send: async ({ threadId, input, mode }) => {
           assert.equal(mode, "steer-if-active");
@@ -100,7 +114,10 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
   const chats = new Map();
   const chat = (id, patch) => {
     const made = { id, type: "supergroup", next: 1, messages: new Map() };
-    chats.set(id, { ...made, topics: new Set(), closed: new Set(), ...patch });
+    chats.set(id, {
+      ...{ ...made, topics: new Set(), closed: new Set() },
+      ...{ names: new Map(), pinned: [], ...patch },
+    });
     return chats.get(id);
   };
   chat(owner, { type: "private", next: 500 });
@@ -135,11 +152,37 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
       );
     if (c.kicked)
       return no(403, "Forbidden: bot was kicked from the supergroup chat");
+    if (method === "getChatMemberCount") return c.people ?? 2;
+    if (method === "getChatMember") {
+      assert.equal(body.user_id, botId);
+      return { status: "administrator", ...c.rights };
+    }
+    if (method === "createForumTopic" && flags.badNames?.includes(body.name))
+      return no(400, "Bad Request: no such name");
+    if (method === "createForumTopic") {
+      if (!c.rights?.can_manage_topics)
+        return no(400, "Bad Request: not enough rights to create a topic");
+      const id = c.next++;
+      c.topics.add(id);
+      c.names.set(id, body.name);
+      return { message_thread_id: id, name: body.name, icon_color: 7322096 };
+    }
+    if (method === "pinChatMessage") {
+      assert.equal(body.disable_notification, true);
+      if (!c.rights?.can_pin_messages)
+        return no(400, "Bad Request: not enough rights to pin a message");
+      c.pinned.push(body.message_id);
+      return true;
+    }
     const receipt = (id, sent) => ({
       message_id: id,
       chat: { id: c.id, type: c.type },
       ...sent,
     });
+    if (flags.dislikes?.(body)) return no(400, "Bad Request: no");
+    if (method.startsWith("send") && flags.noLinks)
+      if (/"reply_markup":.*"url"/.test(JSON.stringify(body)))
+        return no(400, "Bad Request: BUTTON_URL_INVALID");
     if (method.startsWith("send")) {
       const topic = body.message_thread_id && Number(body.message_thread_id);
       if (topic && !c.topics.has(topic))
@@ -180,7 +223,12 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
     calls.push({ method, body });
     await flags.during?.(method);
     const result = telegram(method, body);
-    if (flags.lostReceipt && method === "sendRichMessage")
+    // The request has arrived, but the answer finds nobody.
+    if (params.signal?.aborted) throw params.signal.reason;
+    if (
+      (flags.lost === method && Number(body.chat_id) !== owner) ||
+      (flags.lostReceipt && method === "sendRichMessage")
+    )
       return new Response("Bad gateway", { status: 502 });
     return result instanceof Response
       ? result
@@ -223,7 +271,8 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
   const f = {
     ...tasks,
     ...{ bb, harness, rpc, until, ready, looked, threads, projects },
-    ...{ pins, archived, told },
+    ...{ pins, archived, told, info, said, thread },
+    boards: tasks.projects,
     ...{ chats, chat, calls, toasts, settle },
     tick: () => rpc("createQueue"),
     // The pauses before the next attempt and the next check are over.
@@ -264,12 +313,12 @@ export async function groupsWorld(t, { transcribe, settings } = {}) {
       return taken;
     },
     write(id, from, text, { topic, to, ...fields } = {}) {
-      const { type, title, username } = chats.get(id);
+      const { type, title, username, is_forum } = chats.get(id);
       return f.offer({
         message: {
           message_id: chats.get(id).next++,
           from,
-          chat: { id, type, title, username },
+          chat: { id, type, title, username, is_forum },
           ...(text && { text }),
           ...(topic && {
             message_thread_id: topic,

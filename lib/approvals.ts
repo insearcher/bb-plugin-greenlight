@@ -17,6 +17,7 @@ import {
   attachment,
   BotError,
   failureCode,
+  firstAccepted,
   messages,
   refused,
   voice,
@@ -126,6 +127,8 @@ export function approvals(
     lifetime,
   );
   const { leads, successor, tell: handOver } = handover(bb, lifetime);
+  // Who has asked for what is open now.
+  const askers = new Map<string, string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | undefined;
   let problem: Trouble | undefined;
@@ -224,22 +227,10 @@ export function approvals(
     place: Place,
     missed: Room | undefined,
   ) {
-    const [first, ...others] = view(row, now, missed);
-    let body = first;
-    for (;;)
-      try {
-        return await into(place)("sendRichMessage", body);
-      } catch (error) {
-        const next = others.shift();
-        if (
-          !next ||
-          !(error instanceof BotError) ||
-          error.code !== 400 ||
-          error.moved
-        )
-          throw error;
-        body = next;
-      }
+    return firstAccepted(
+      (body) => into(place)("sendRichMessage", body),
+      view(row, now, missed),
+    );
   }
   // Cards in every place, and projects whose group has refused a card in this
   // round.
@@ -558,6 +549,7 @@ export function approvals(
   // Whether the thread that asks leads its project. It may be pinned a little
   // later than it asks.
   async function notice(id: string, { question }: Request) {
+    if (question.threadId) askers.set(id, question.threadId);
     if (db.get(id)!.lead || !question.threadId) return;
     const lead = await leads(question.threadId);
     const row = db.get(id)!;
@@ -680,6 +672,8 @@ export function approvals(
       open: db.in("shown").length,
       unsent: db.in("wait").filter((row) => row.tries).length,
     }),
+    // The threads that wait for the owner, once for every open card.
+    waiting: () => db.in("shown").flatMap(({ id }) => askers.get(id) ?? []),
     // Projects whose threads have asked for something, the latest first.
     async projects() {
       const rows = (["shown", "sending", "wait", "closed"] as const)

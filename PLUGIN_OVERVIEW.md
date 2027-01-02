@@ -7,6 +7,7 @@ An agent that works while you are away sooner or later needs a yes from you. Gre
 - The answer in the agent's thread. The card tells you whether the agent has got it.
 - One queue for all threads and all machines of your BB.
 - A group or a topic of its own for each project, if you want it.
+- One group with the state and the results of all projects, each in a topic that you can mute.
 
 ## How it works
 
@@ -15,6 +16,8 @@ The queue is a project in the official Tasks plugin. New sessions learn a short 
 A card answers only the request it shows. If the agent changes the text, the files or the question, the old card stops working and a new one comes. Only the person who pressed Start on the one-time link can answer.
 
 To give a project its own chat, add the bot to a group, send one command there and choose the project. Everybody in the group sees the requests, and still only you can answer. If the bot cannot write there, the request comes to your own dialog.
+
+To follow all projects, make the bot an administrator of a group with topics and send another command. It makes a topic for every live project, keeps a pinned card with its state up to date, and brings the results of its main threads. You decide in Telegram which topics make a sound.
 
 At night cards come without a sound. The bot speaks English and Russian.
 

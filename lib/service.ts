@@ -11,6 +11,7 @@ import {
   type Bot,
   type Place,
 } from "./connection.ts";
+import { feed, type Feed } from "./feed.ts";
 import { isQuiet } from "./quiet.ts";
 import { rooms, type Rooms } from "./rooms.ts";
 import { store } from "./store.ts";
@@ -83,6 +84,7 @@ export function greenlight(
   let place: Place | undefined;
   let desk: Approvals | undefined;
   let chats: Rooms | undefined;
+  let all: Feed | undefined;
   // Starts work on an update that belongs to a card.
   let take: ((update: Update) => boolean) | undefined;
   // Ends the current connection when the settings or the owner change.
@@ -127,34 +129,43 @@ export function greenlight(
       ...([bb, api, binding, username, signal, t] as const),
       async () => (await desk?.projects()) ?? [],
     );
+    const zone = () =>
+      options().timeZone ||
+      place?.zone ||
+      Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const address = () => options().address ?? place?.address;
+    const silent = () => isQuiet(options().quietHours, zone());
     const current = approvals(bb, binding.ownerId, api, signal, {
       texts: t,
       rooms: places,
       botId: binding.botId,
       queue: () => options().queue,
-      address: () => options().address ?? place?.address,
-      silent: () =>
-        isQuiet(
-          options().quietHours,
-          options().timeZone ||
-            place?.zone ||
-            Intl.DateTimeFormat().resolvedOptions().timeZone,
-        ),
+      ...{ address, silent },
       async transcribe(item) {
         const file = await recording(token, api, item, signal);
         const { text } = await bb.sdk.system.transcribeVoice({ file, signal });
         return text.trim() || undefined;
       },
     });
+    const projects = await feed(bb, api, binding, username, signal, {
+      texts: t,
+      language: () => options().language,
+      waiting: current.waiting,
+      lasting: botApi(token, new AbortController().signal),
+      ...{ zone, address, silent },
+    });
     desk = current;
     chats = places;
+    all = projects;
     // An answer is saved before the update is forgotten.
     take = (update) => {
       const run =
         current.click(update.callback_query) ??
         places.click(update.callback_query) ??
+        projects.click(update.callback_query) ??
         current.reply(update.message) ??
-        places.command(update.message);
+        places.command(update.message) ??
+        projects.command(update.message);
       if (run) track(run);
       return !!run;
     };
@@ -162,7 +173,8 @@ export function greenlight(
     let failures = 0;
     // The first answer comes at once, so the state is right from the start.
     let confirmed = false;
-    track(current.tick);
+    // The requests come first.
+    track(() => current.tick().then(projects.tick));
     try {
       if (options().shared) {
         state = "running";
@@ -206,8 +218,9 @@ export function greenlight(
     } finally {
       desk = undefined;
       chats = undefined;
+      all = undefined;
       take = undefined;
-      await Promise.all(working);
+      await Promise.all([...working, projects.idle()]);
     }
   }
 
@@ -263,6 +276,25 @@ export function greenlight(
     await desk?.tick();
   }
 
+  // What happens in BB between two rounds of the feed.
+  const late = (error: unknown) =>
+    bb.log.warn(
+      "An event of BB was missed: " +
+        (error instanceof Error ? error.name : "unknown"),
+    );
+  bb.events.on("thread.idle", ({ thread, lastAssistantText }) =>
+    all?.ended(thread, lastAssistantText).catch(late),
+  );
+  bb.events.on("thread.failed", ({ thread, error }) =>
+    all?.ended(thread, error, true).catch(late),
+  );
+  for (const event of [
+    "thread.active",
+    "thread.archived",
+    "interaction.pending",
+  ] as const)
+    bb.events.on(event, ({ thread }) => all?.changed(thread));
+
   bb.background.service("telegram", {
     async start(signal) {
       let failures = 0;
@@ -308,6 +340,7 @@ export function greenlight(
       return {
         ...{ language, state, queue, ...counts },
         rooms: chats?.status() ?? [],
+        ...(all?.status() && { feed: all.status() }),
         ...(trouble && { trouble }),
         ...(bot && { bot: { name: bot.name, username: bot.username } }),
       };
@@ -330,6 +363,10 @@ export function greenlight(
     async disconnect(project: string) {
       if (!chats) throw Error("The bot is not working");
       await chats.disconnect(project);
+    },
+    async stopFeed() {
+      if (!all) throw Error("The bot is not working");
+      await all.stop();
     },
     // Whether an update from the other plugin was meant for Greenlight.
     receive(raw: unknown) {

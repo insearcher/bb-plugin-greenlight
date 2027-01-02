@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+All projects can report to one group with topics. Send `/projects@your_bot` there, and the bot makes a topic for every live project: a pinned card with its state, and below it the results of its main threads. One more topic shows the state of all. Mute and unmute them in Telegram as you like. Approval requests stay where they are.
+
+Without such a group nothing changes.
+
 ## 0.2.1
 
 - The list of projects for a group is short: it begins with the projects that have sent requests before, and **All projects** opens the rest.

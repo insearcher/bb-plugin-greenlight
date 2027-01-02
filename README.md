@@ -50,6 +50,27 @@ When a card cannot get to the group, it comes to your dialog with a note. This h
 
 Up to ten cards wait at once in your dialog and in each of these places. The next ones come when you have answered.
 
+## See all projects in one group
+
+The bot can also keep you up to date. In a group with topics every project gets a topic of its own, and you decide in Telegram which of them make a sound: mute what does not matter today, unmute it tomorrow.
+
+1. Take a group, turn on topics, and make the bot an administrator with two rights: to manage topics and to pin messages.
+2. Send `/projects@your_bot` there.
+3. The bot asks you in your own dialog and tells how many people are in the group. Press **Connect**.
+
+The bot makes the topics itself: one for each project that has worked within a week, and one for any other project when it has something to tell. In each of them you find:
+
+- **A pinned card** with the state of the project: how many threads are working, what waits for you, which main threads have stopped with an error within a day, the latest result, and what is open on its board in Tasks. The bot changes this card in place, without a sound.
+- **The results.** When a main thread of the project ends its turn, its last message comes here after half a minute. Threads started by other threads tell nothing, because their results go to the thread that has started them. A thread that stops with an error is reported after two minutes, unless BB has repaired it by then.
+
+A message makes no sound in the quiet hours, or when you have read it in BB already. The topic **Overview** shows the state of all projects in one message with links.
+
+Approval requests do not come to these topics. They stay in your dialog with the bot, or in the chat you have given to the project, so a muted topic does not hide one.
+
+A topic that you delete stays away. To get it back, send `/projects@your_bot` in the group again. To stop everything, use the settings page. The topics stay in Telegram then, and the bot goes on in them if you connect the same group again.
+
+**Everybody in the group sees the names of your projects, what your agents report and the address of your BB.** Threads outside of a project never appear there.
+
 ## When a new thread takes over
 
 Long work in BB often moves from one thread to the next. A request belongs to its task, so it survives that, and normally the answer goes to the thread that has asked last. If you keep the leading thread of a project pinned, the answer can follow the pin.
@@ -87,7 +108,7 @@ Telegram gives the messages of a bot to one program only. If you have written a 
    });
    ```
 
-When `taken` is true, the update belongs to Greenlight: a button on its card, a reply to its card, the command `/approvals`, or Start from the one-time link. Your plugin keeps receiving `message` and `callback_query` updates and handles the rest.
+When `taken` is true, the update belongs to Greenlight: a button on its card, a reply to its card, the command `/approvals` or `/projects`, or Start from the one-time link. Your plugin keeps receiving `message` and `callback_query` updates and handles the rest.
 
 ## Settings
 
@@ -103,7 +124,7 @@ When `taken` is true, the update belongs to Greenlight: a button on its card, a 
 | Time zone                            | For the quiet hours. When empty, the zone of the browser you connected the bot from             |
 | BB address for the Open in BB button | When empty, the address you connected the bot from. An address like `localhost` gives no button |
 
-In a terminal, `bb greenlight status` shows the state, and `bb greenlight setup` gives the link for the owner. The state includes the projects with a chat of their own.
+In a terminal, `bb greenlight status` shows the state, and `bb greenlight setup` gives the link for the owner. The state includes the projects with a chat of their own and the group with all projects.
 
 ## Good to know
 
@@ -120,13 +141,15 @@ If Telegram does not answer, the card is sent again until it arrives. If BB does
 - The bot has one owner, also in groups. Nobody else can answer for you.
 - A project has one chat. Requests from threads outside of this project come to your dialog, even when they are about it.
 - Telegram does not tell a bot that a topic was deleted, so a card that was in it can take five minutes to come back.
+- The bot sends at most fifteen messages a minute to the group with all projects, because Telegram takes no more than twenty. When you connect it, the topics appear within a few minutes.
+- What happens while BB or the plugin is not running comes later, if it is not older than twelve hours.
 - The Tasks plugin has no public API for this yet, so Greenlight uses its internal calls. If an update of BB breaks them, the settings page says so, and the requests stay in BB. Checked with BB 0.52 and Tasks 0.1.2.
 
 ## Your data
 
-The text and the files of a request go to Telegram, like any message to a bot. Agents are told to keep secrets out of requests, and Greenlight hides what looks like a key in the text. It does not look inside files.
+The text and the files of a request go to Telegram, like any message to a bot. So do the results of your projects when you connect a group for them. Agents are told to keep secrets out of requests, and Greenlight hides what looks like a key in the text. It does not look inside files.
 
-The machine that runs BB connects to Telegram itself, so BB needs no public address. Voice replies are recognised by the voice service you have chosen in BB. Greenlight has no server of its own and collects nothing. In its database it keeps the title of a request and the number of its card for 30 days, never the text. For a request from a pinned thread it also keeps which project that was, and for a project with its own chat the names and numbers of both. Your answer stays there only until BB takes it.
+The machine that runs BB connects to Telegram itself, so BB needs no public address. Voice replies are recognised by the voice service you have chosen in BB. Greenlight has no server of its own and collects nothing. In its database it keeps the title of a request and the number of its card for 30 days, never the text. For a request from a pinned thread it also keeps which project that was, and for a project with its own chat the names and numbers of both. For the group with all projects it keeps the names of the projects, the numbers of the topics and one line with the latest result of each. The results themselves stay there only until Telegram takes them, for twelve hours at most. Your answer stays there only until BB takes it.
 
 To remove everything, uninstall the plugin and delete the bot in @BotFather.
 
