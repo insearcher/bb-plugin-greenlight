@@ -8,7 +8,9 @@ export const owner = 42;
 export function textOf(value) {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.map(textOf).join("");
-  const { text, blocks, items, cells } = value;
+  const { text, blocks, items, cells, summary } = value;
+  if (summary)
+    return "[" + textOf(summary) + "]\n" + blocks.map(textOf).join("\n");
   if (blocks) return blocks.map(textOf).join("\n");
   if (items) return items.map(textOf).join("\n");
   if (cells) return cells.flat().map(textOf).join(" ");
@@ -118,6 +120,11 @@ export function fakeTasks() {
       }
       if (flags.lost) throw flags.lost;
       return { comment: { ...c, notifiedCount: 0 } };
+    },
+    updateTask: ({ taskId, status, authorName }) => {
+      const task = tasks.get(taskId);
+      say(taskId, "system", `Status changed to ${status} by ${authorName}`);
+      return { task: Object.assign(task, { status }) };
     },
     createProject: ({ name, prefix, color }) => {
       const made = { id: "p" + ++n, name, prefix, color };

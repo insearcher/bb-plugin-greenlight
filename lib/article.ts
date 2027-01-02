@@ -35,12 +35,13 @@ export type Block =
   | { type: "pre"; language?: string; text: RichText }
   | { type: "divider" }
   | { type: "blockquote"; blocks: Block[] }
+  | { type: "details"; summary: RichText; blocks: Block[] }
   | { type: "list"; items: Item[] }
   | { type: "table"; cells: Cell[][]; is_bordered: true; is_striped: true };
 export type Article = { blocks: Block[]; skip_entity_detection?: true };
 
 const length = (s: string) => Array.from(s).length;
-function textOf(value: RichText): string {
+export function textOf(value: RichText): string {
   if (typeof value === "string") return value;
   return Array.isArray(value) ? value.map(textOf).join("") : textOf(value.text);
 }
@@ -107,7 +108,11 @@ function inline(tokens: Token[], depth: number): RichText {
 
 // Preserve nested styling and links when a single paragraph or code block is
 // longer than an entire article. Offsets here are JS indices at safe boundaries.
-function sliceText(value: RichText, start: number, end: number): RichText {
+export function sliceText(
+  value: RichText,
+  start: number,
+  end: number,
+): RichText {
   if (typeof value === "string") return value.slice(start, end);
   if (!Array.isArray(value))
     return { ...value, text: sliceText(value.text, start, end) };
@@ -172,6 +177,7 @@ function blockCost(block: Block): Cost {
     case "list":
       return total(block.items, itemCost);
     case "blockquote":
+    case "details":
       return total(block.blocks, blockCost);
     case "divider":
       return { blocks: 1, chars: 0 };
@@ -390,6 +396,7 @@ function wordsOf(block: Block): string {
     case "divider":
       return "";
     case "blockquote":
+    case "details":
       return block.blocks.map(wordsOf).join(" ");
     case "list":
       return block.items.flatMap((i) => i.blocks.map(wordsOf)).join(" ");

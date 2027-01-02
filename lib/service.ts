@@ -3,6 +3,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { approvals, type Approvals } from "./approvals.ts";
 import { literalArticle } from "./article.ts";
+import { complaint, type Form } from "./card.ts";
 import {
   memory,
   pairing,
@@ -14,7 +15,7 @@ import {
 import { feed, type Feed } from "./feed.ts";
 import { isQuiet } from "./quiet.ts";
 import { rooms, type Rooms } from "./rooms.ts";
-import { store } from "./store.ts";
+import { forms, store } from "./store.ts";
 import {
   botApi,
   BotError,
@@ -371,6 +372,25 @@ export function greenlight(
     async stopFeed() {
       if (!all) throw Error("The bot is not working");
       await all.stop();
+    },
+    // Sends a task to the owner when its question is short enough for a card.
+    // Otherwise says what is wrong.
+    async ask(key: string, form: Form): Promise<string | undefined> {
+      const { queue } = options();
+      const name = key.trim().toUpperCase();
+      if (name !== queue && !(isProject(queue) && name.startsWith(queue + "-")))
+        return `The user reads only the queue ${queue}.`;
+      const { taskOf, comments, submit } = tracker(bb);
+      const task = await taskOf(name);
+      if (!task) return `There is no task ${name}.`;
+      const question = (await comments(task.id)).at(-1);
+      if (question?.kind !== "agent")
+        return `Write the question first: bb tasks comment ${name} --body '<question>'`;
+      const wrong = complaint(question.body, form);
+      if (wrong) return wrong;
+      forms(bb).set(question.id, form);
+      await submit(task.id);
+      void desk?.tick();
     },
     async draw(topic: string, emoji: string) {
       if (!all) throw Error("The bot is not working");

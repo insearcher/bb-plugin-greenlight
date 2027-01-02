@@ -3,6 +3,11 @@
 const en = {
   yes: "Yes",
   no: "No",
+  done: "Done",
+  skip: "Skip",
+  more: "More",
+  moreAdded: "More · the agent has added something",
+  added: "The agent has also written:",
   open: "Open in BB",
   cut: "This text is not complete. The task in BB has all of it.",
   filesFollow: (names: string) => "Files below: " + names,
@@ -204,6 +209,11 @@ export type Texts = typeof en;
 const ru: Texts = {
   yes: "Да",
   no: "Нет",
+  done: "Готово",
+  skip: "Пропустить",
+  more: "Подробнее",
+  moreAdded: "Подробнее · агент дописал",
+  added: "Агент ещё написал:",
   open: "Открыть в BB",
   cut: "Текст показан не целиком. Полностью он в задаче BB.",
   filesFollow: (names) => "Файлы следом: " + names,

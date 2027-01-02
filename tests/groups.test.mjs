@@ -155,6 +155,7 @@ test("without a connected project nothing is asked and nothing changes", async (
   );
   assert.deepEqual(Object.keys(JSON.parse(f.rows()[0].payload)).sort(), [
     "card",
+    "look",
     "name",
     "task",
     "tries",

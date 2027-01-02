@@ -3,6 +3,10 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 
 const positive = z.int().positive();
+const formSchema = z.object({
+  todo: z.boolean().optional(),
+  options: z.array(z.string()).optional(),
+});
 const contentSchema = z.object({
   task: z.string(),
   // The key and the title of the task, to name it on a closed card.
@@ -18,6 +22,10 @@ const contentSchema = z.object({
   home: z.boolean().optional(),
   // The project that the asking thread has led while the card was waiting.
   lead: z.string().optional(),
+  // The buttons of the card.
+  form: formSchema.optional(),
+  // How the card looks, see card.ts.
+  look: z.int().optional(),
   // How many times the card may have been sent.
   tries: z.int().nonnegative().optional(),
   // Messages with the files of the request. A reply to them is an answer too.
@@ -40,6 +48,7 @@ function database(bb: BbPluginApi) {
   bb.storage.migrate(db, [
     "CREATE TABLE requests(id TEXT PRIMARY KEY, request TEXT UNIQUE NOT NULL, due INTEGER NOT NULL, state TEXT NOT NULL, payload TEXT NOT NULL)",
     "CREATE TABLE news(id INTEGER PRIMARY KEY, thread TEXT NOT NULL, project TEXT NOT NULL, title TEXT NOT NULL, failed INTEGER NOT NULL, at INTEGER NOT NULL, due INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, told INTEGER NOT NULL DEFAULT 0, text TEXT)",
+    "CREATE TABLE forms(comment TEXT PRIMARY KEY, form TEXT NOT NULL)",
   ]);
   return db;
 }
@@ -90,7 +99,23 @@ export function store(bb: BbPluginApi) {
     in: (state: RowState) => byState.all(state).flatMap((x) => row(x) ?? []),
     save,
     purge: () => void purge.run(Date.now() - recordLife),
-    clear: () => void db.exec("DELETE FROM requests; DELETE FROM news"),
+    clear: () =>
+      void db.exec("DELETE FROM requests; DELETE FROM news; DELETE FROM forms"),
+  };
+}
+
+// What an agent has chosen for the card of the question in this comment.
+export function forms(bb: BbPluginApi) {
+  const db = database(bb);
+  const find = db.prepare("SELECT form FROM forms WHERE comment=?");
+  const put = db.prepare("INSERT OR REPLACE INTO forms VALUES(?,?)");
+  return {
+    get(comment: string) {
+      const found = find.get(comment) as { form: string } | undefined;
+      return found && formSchema.parse(JSON.parse(found.form));
+    },
+    set: (comment: string, form: z.infer<typeof formSchema>) =>
+      void put.run(comment, JSON.stringify(form)),
   };
 }
 

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { documentLimit } from "./telegram.ts";
+import type { Form } from "./card.ts";
 import type { Trouble } from "./texts.ts";
 
 // The queue lives in the official Tasks plugin of BB. Its calls are not a
@@ -41,10 +42,17 @@ const project = z.object({
 });
 export type Task = z.infer<typeof taskSchema>;
 export type TaskFile = z.infer<typeof fileSchema>;
+export type Comment = z.infer<typeof commentSchema>;
 // What the owner is asked to approve. The version changes with any part of it.
 export type Request = {
   task: Task;
-  question: z.infer<typeof commentSchema>;
+  question: Comment;
+  // What the agent has chosen with `bb greenlight ask`.
+  form?: Form;
+  // The latest comment. BB Tasks sends the answer to its author.
+  last: Comment;
+  // Everything agents have written since the owner's last words.
+  talk: Comment[];
   files: TaskFile[];
   version: string;
   // The threads of all agents who have written in the task.
@@ -62,7 +70,12 @@ export const queuePattern = /^(?:[A-Z][A-Z0-9]{0,9}(?:-\d+)?)?$/i;
 export const isProject = (queue: string) => !!queue && !queue.includes("-");
 
 export type Tracker = ReturnType<typeof tracker>;
-export function tracker(bb: BbPluginApi, signal?: AbortSignal) {
+export function tracker(
+  bb: BbPluginApi,
+  signal?: AbortSignal,
+  // The form of the request in this comment.
+  formOf: (comment: string) => Form | undefined = () => undefined,
+) {
   const call = <T>(
     method: string,
     input: Record<string, string | boolean | string[] | undefined>,
@@ -142,8 +155,12 @@ export function tracker(bb: BbPluginApi, signal?: AbortSignal) {
       const { task } = await call("getTask", { taskId }, oneTask);
       if (task?.status !== "in_review") return;
       const all = await comments(taskId);
-      const question = all.at(-1);
-      if (question?.kind !== "agent") return;
+      const last = all.at(-1);
+      if (last?.kind !== "agent") return;
+      const talk = all.slice(all.findLastIndex((c) => c.kind !== "agent") + 1);
+      // A note after a request with a form does not change it.
+      const question = talk.findLast((c) => formOf(c.id)) ?? last;
+      const form = formOf(question.id);
       const agents = all.filter((c) => c.kind === "agent");
       const threads = [...new Set(agents.map((c) => c.threadId ?? undefined))];
       const files = [
@@ -157,11 +174,18 @@ export function tracker(bb: BbPluginApi, signal?: AbortSignal) {
         question.id,
         question.body,
         ...files.map((f) => f.id),
+        ...(form ? [JSON.stringify(form)] : []),
       ];
       const version = createHash("sha256")
         .update(JSON.stringify(parts))
         .digest("hex");
-      return { task, question, files, version, threads };
+      return { task, question, form, last, talk, files, version, threads };
+    },
+    taskOf: async (taskKey: string) =>
+      (await call("getTaskByKey", { taskKey }, oneTask)).task,
+    async submit(taskId: string) {
+      const input = { taskId, status: "in_review", authorName: "Greenlight" };
+      await call("updateTask", input, z.object({ task: taskSchema }));
     },
     // BB Tasks passes the answer on, unless somebody else does.
     answer: async (taskId: string, body: string, notify = true) =>

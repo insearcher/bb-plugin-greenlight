@@ -7,7 +7,7 @@ Your agents work in BB while you are away, and sooner or later one of them needs
 ## How it works
 
 1. An agent puts a request into a queue: a project in the official **Tasks** plugin of BB. The request says what the agent wants to do, what can go wrong and how to undo it. Files can come along.
-2. Your bot sends you a card with the full request, its files and the buttons **Yes** and **No**. Pictures and MP4 videos are shown right in the chat. Install `ffmpeg` on the machine that runs BB to give large videos a preview.
+2. Your bot sends you a card with the question, the beginning of the request, its files and the buttons **Yes** and **No**. **More** opens the full request in the same message. Pictures and MP4 videos are shown right in the chat. Install `ffmpeg` on the machine that runs BB to give large videos a preview.
 3. You press a button, or reply to the card with text or voice: "Yes, but drop the second paragraph".
 4. The answer becomes your comment on the task. BB delivers it to the agent's thread, and the card shows whether that worked.
 
@@ -49,6 +49,20 @@ Before you choose, think of who is in the group and who may join it later. **Eve
 When a card cannot get to the group, it comes to your dialog with a note. This happens when the bot was removed, or the topic was closed or deleted. Cards that wait in a group are checked every five minutes, and a card that has disappeared comes to your dialog too. So do messages about your answer that the group does not take. A group that becomes a supergroup stays connected.
 
 Up to ten cards wait at once in your dialog and in each of these places. The next ones come when you have answered.
+
+## How agents ask
+
+A card is good when you understand it at a glance. So an agent sends a request with a command, and the command does not take a text that is too long:
+
+```sh
+bb tasks create --project OK --title 'Post the news' --description-file news.md
+bb tasks comment OK-7 --body 'May I post the news to the channel? …'
+bb greenlight ask OK-7
+```
+
+The comment is what you read first: one question of at most 160 characters in the first line, and at most 600 characters in all. The description is behind **More**. With `--option 'Garden' --option 'Station'` the buttons are the answers to choose from, and with `--todo` they are **Done** and **Skip**, for something that only you can do.
+
+New sessions learn this by themselves, see **Tell agents about the queue** in the settings. A task that goes to In Review without the command comes to you too. Then the card shows the beginning of the description and the last question.
 
 ## See all projects in one group
 
@@ -132,13 +146,13 @@ When `taken` is true, the update belongs to Greenlight: a button on its card, a 
 | Time zone                              | For the quiet hours. When empty, the zone of the browser you connected the bot from             |
 | BB address for the Open in BB button   | When empty, the address you connected the bot from. An address like `localhost` gives no button |
 
-In a terminal, `bb greenlight status` shows the state, `bb greenlight setup` gives the link for the owner, and `bb greenlight icon` changes the emoji of a topic. The state includes the projects with a chat of their own and the group with all projects.
+In a terminal, `bb greenlight status` shows the state, `bb greenlight setup` gives the link for the owner, `bb greenlight ask` sends a request, and `bb greenlight icon` changes the emoji of a topic. The state includes the projects with a chat of their own and the group with all projects.
 
 ## Good to know
 
 In Telegram only you can answer, also in a group. The bot belongs to the person who pressed Start on the one-time link and ignores everybody else.
 
-You approve what you see. If the agent changes the request, its files or its question after the card was sent, the old card stops working and a new one comes. A second press or a restart of BB does not send an answer twice.
+You approve what the agent has written: Greenlight folds a long text, but never rewrites it. If the agent changes the request, its files or its question after the card was sent, the old card stops working and a new one comes. A second press or a restart of BB does not send an answer twice.
 
 If Telegram does not answer, the card is sent again until it arrives. If BB does not take your answer, the bot tells you and keeps the buttons.
 
@@ -157,7 +171,7 @@ If Telegram does not answer, the card is sent again until it arrives. If BB does
 
 The text and the files of a request go to Telegram, like any message to a bot. So do the results of your projects when you connect a group for them. Agents are told to keep secrets out of requests, and Greenlight hides what looks like a key in the text. It does not look inside files.
 
-The machine that runs BB connects to Telegram itself, so BB needs no public address. Voice replies are recognised by the voice service you have chosen in BB. Greenlight has no server of its own and collects nothing. In its database it keeps the title of a request and the number of its card for 30 days, never the text. For a request from a pinned thread it also keeps which project that was, and for a project with its own chat the names and numbers of both. For the group with all projects it keeps the names of the projects, the numbers of the topics and one line with the latest result of each. The results themselves stay there only until Telegram takes them, for twelve hours at most. Your answer stays there only until BB takes it.
+The machine that runs BB connects to Telegram itself, so BB needs no public address. Voice replies are recognised by the voice service you have chosen in BB. Greenlight has no server of its own and collects nothing. In its database it keeps the title of a request and the number of its card for 30 days, and the answers on its buttons, never the text. For a request from a pinned thread it also keeps which project that was, and for a project with its own chat the names and numbers of both. For the group with all projects it keeps the names of the projects, the numbers of the topics and one line with the latest result of each. The results themselves stay there only until Telegram takes them, for twelve hours at most. Your answer stays there only until BB takes it.
 
 To remove everything, uninstall the plugin and delete the bot in @BotFather.
 

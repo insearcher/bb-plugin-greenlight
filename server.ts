@@ -239,6 +239,42 @@ export default async function registerGreenlight(bb: BbPluginApi) {
           summary: "Show the state of the bot and of the queue",
           run: () => ({ exitCode: 0, stdout: lines() }),
         }),
+        ask: cliCommand({
+          summary: "Send a task with a question to the user",
+          description:
+            "The last comment of the task is what the user reads first: a question in the first line, then what happens, what you recommend and the risk, in plain sentences. The description of the task is one tap away. Nothing is sent when the comment is too long for a card.",
+          positionals: [
+            { name: "key", required: true, description: "A key like OK-7" },
+          ],
+          options: {
+            option: {
+              type: "string",
+              repeatable: true,
+              description: "A button with this answer, instead of Yes and No",
+            },
+            todo: {
+              type: "boolean",
+              description:
+                "The user has to do something. The buttons are Done and Skip",
+            },
+          },
+          constraints: [{ kind: "at-most-one", options: ["option", "todo"] }],
+          async run({ positionals: { key }, options: { option, todo } }) {
+            const wrong = await bot
+              .ask(key, {
+                ...(todo && { todo }),
+                ...(option?.length && { options: option.map((o) => o.trim()) }),
+              })
+              .catch(
+                () => "BB Tasks does not answer. Ask the user in the thread.",
+              );
+            if (wrong) return { exitCode: 1, stderr: wrong + "\n" };
+            const stdout = bot.ready()
+              ? "The user will get the card in Telegram.\n"
+              : "The task is in review. Telegram is not working now, so the user will see it in BB.\n";
+            return { exitCode: 0, stdout };
+          },
+        }),
         icon: cliCommand({
           summary: "Give a topic in the group with all projects another emoji",
           positionals: [

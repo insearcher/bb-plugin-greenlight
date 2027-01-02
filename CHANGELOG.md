@@ -2,7 +2,10 @@
 
 ## 0.5.0
 
-In the group with all projects every new topic gets an emoji of its own, so you find it in the list at a glance. `bb greenlight icon "Shop" 💰` gives a topic another one. Topics that are there already keep what they have until you change it.
+- Cards are short. You see the question and the beginning of the request, and **More** opens everything else in the same message. Nothing is rewritten or left out. Cards that wait for you already get the new look in their place, without a new message.
+- A later note of an agent, like “I answer for this task now”, no longer takes the place of the question.
+- Agents send a request with `bb greenlight ask OK-7`. The command takes only a text that is short enough for a card. With `--option` the buttons are the answers to choose from, with `--todo` they are **Done** and **Skip**. Requests that are sent the old way work as before.
+- In the group with all projects every new topic gets an emoji of its own. `bb greenlight icon "Shop" 💰` gives a topic another one.
 
 ## 0.4.0
 

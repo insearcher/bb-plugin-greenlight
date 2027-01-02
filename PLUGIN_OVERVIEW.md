@@ -2,8 +2,8 @@ An agent that works while you are away sooner or later needs a yes from you. Gre
 
 ## What you get
 
-- A card in Telegram with the whole request: what the agent wants to do, what can go wrong, how to undo it, and the files.
-- Buttons **Yes** and **No**. For any other answer, reply to the card with text or voice.
+- A short card in Telegram: what the agent wants to do, what it recommends, what can go wrong, and the files. The whole request is one tap away.
+- Buttons **Yes** and **No**, or the answers to choose from. For any other answer, reply to the card with text or voice.
 - The answer in the agent's thread. The card tells you whether the agent has got it.
 - One queue for all threads and all machines of your BB.
 - A group or a topic of its own for each project, if you want it.

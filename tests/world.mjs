@@ -58,7 +58,7 @@ export function world(t, { transcribe = async () => undefined } = {}) {
   const db = () => bb.storage.database();
   const f = {
     ...tasks,
-    ...{ calls, make, logs },
+    ...{ bb, calls, make, logs },
     approvals: make(),
     tick: () => f.approvals.tick(),
     // The pause before a repeated card is over.

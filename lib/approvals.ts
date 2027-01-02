@@ -1,7 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import {
-  articles,
   clip,
   hideCredentials,
   literalArticle,
@@ -9,10 +8,11 @@ import {
   type Article,
   type Block,
 } from "./article.ts";
+import { cardOf, look as newLook } from "./card.ts";
 import { handover } from "./handover.ts";
 import { placeOf, type Room, type Rooms } from "./rooms.ts";
 import { still } from "./still.ts";
-import { store, type Row } from "./store.ts";
+import { forms, store, type Row } from "./store.ts";
 import {
   attachment,
   BotError,
@@ -42,8 +42,6 @@ const maxShown = 10;
 // the cards in groups are looked at from time to time.
 const checkPause = 5 * 60_000;
 const maxFiles = 10;
-const requestText = 12_000;
-const questionText = 4000;
 const answerText = 4000;
 
 const positive = z.int().positive();
@@ -53,7 +51,7 @@ const chat = z.object({
 });
 const press = z.object({
   id: z.string().min(1),
-  data: z.string().regex(/^gl:(?:yes|no):[a-f0-9]{24}$/),
+  data: z.string().regex(/^gl:(?:yes|no|\d):[a-f0-9]{24}$/),
   from: z.object({ id: positive }),
   inline_message_id: z.never().optional(),
   message: z.object({
@@ -125,6 +123,7 @@ export function approvals(
   const { look, comments, queued, answer, read, trouble } = tracker(
     bb,
     lifetime,
+    forms(bb).get,
   );
   const { leads, successor, tell: handOver } = handover(bb, lifetime);
   // Who has asked for what is open now.
@@ -155,70 +154,35 @@ export function approvals(
     return url ? [[{ text: options.texts().open, url }]] : [];
   }
 
-  const buttonsOf = (row: Row) => {
+  // What each button says, and the answer that it gives.
+  const choicesOf = ({ form }: Row): [string, string][] => {
     const t = options.texts();
-    const button = (choice: "yes" | "no") => ({
-      text: t[choice],
-      callback_data: "gl:" + choice + ":" + row.id,
-      style: choice === "yes" ? "success" : "danger",
-    });
-    return [[button("yes"), button("no")]];
-  };
-  function view(row: Row, { task, question, files }: Request, missed?: Room) {
-    const t = options.texts();
-    const part = (value: string, limit: number) => {
-      const pages = articles(clip(hideCredentials(value), limit));
-      return {
-        blocks: pages[0].blocks,
-        cut: value.length > limit || pages.length > 1,
-      };
-    };
-    const about = task.description.trim()
-      ? part(task.description, requestText)
-      : undefined;
-    const ask = part(question.body, questionText);
-    const home = missed ? [paragraph(t.cameHome(missed.title))] : [];
-    const notes = [
-      ...(about?.cut || ask.cut ? [bold(t.cut)] : []),
-      ...(files.length
-        ? [paragraph(t.filesFollow(names(files.slice(0, maxFiles))))]
-        : []),
-      ...home,
-      paragraph(t.ownWords),
+    if (form?.options) return form.options.map((text, i) => [String(i), text]);
+    return [
+      ["yes", form?.todo ? t.done : t.yes],
+      ["no", form?.todo ? t.skip : t.no],
     ];
-    const rich: Article = {
-      blocks: [
-        bold(row.name),
-        ...(about?.blocks ?? []),
-        { type: "divider" },
-        ...ask.blocks,
-        ...notes,
-      ],
-      skip_entity_detection: true,
-    };
-    // The same request without any formatting.
-    const plain: Article = {
-      blocks: [
-        bold(row.name),
-        ...[task.description, question.body]
-          .filter((s) => s.trim())
-          .map((s) => paragraph(clip(hideCredentials(s), questionText))),
-        ...(task.description.length > questionText ||
-        question.body.length > questionText
-          ? [bold(t.cut)]
-          : []),
-        ...home,
-        paragraph(t.ownWords),
-      ],
-      skip_entity_detection: true,
-    };
+  };
+  const buttonsOf = (row: Row) => {
+    const buttons = choicesOf(row).map(([choice, text]) => ({
+      text,
+      callback_data: "gl:" + choice + ":" + row.id,
+      // No option is better than another one, so they look the same.
+      style:
+        choice === "yes" ? "success" : choice === "no" ? "danger" : "primary",
+    }));
+    return row.form?.options ? buttons.map((b) => [b]) : [buttons];
+  };
+  // Telegram may dislike the address of this BB or something in the text.
+  // Neither is a reason to leave the agent without an answer.
+  function view(row: Row, now: Request, missed?: Room) {
+    const [rich, plain] = cardOf(
+      ...([row.name, now, options.texts(), missed?.title] as const),
+    );
     const card = (rich_message: Article, rows: object[][]) => ({
       rich_message,
       reply_markup: { inline_keyboard: [...buttonsOf(row), ...rows] },
-      ...(options.silent() && { disable_notification: true }),
     });
-    // Telegram may dislike the address of this BB or something in the text.
-    // Neither is a reason to leave the agent without an answer.
     return [card(rich, link(row)), card(rich, []), card(plain, [])];
   }
   async function deliver(
@@ -228,7 +192,11 @@ export function approvals(
     missed: Room | undefined,
   ) {
     return firstAccepted(
-      (body) => into(place)("sendRichMessage", body),
+      (body) =>
+        into(place)("sendRichMessage", {
+          ...body,
+          ...(options.silent() && { disable_notification: true }),
+        }),
       view(row, now, missed),
     );
   }
@@ -417,7 +385,10 @@ export function approvals(
     // attempt is saved before it.
     const tries = (row.tries ?? 0) + 1;
     const pause = pauses[tries - 1] ?? longPause;
-    db.save({ ...row, tries, due: Date.now() + pause * 60_000 });
+    db.save({
+      ...{ ...row, tries, due: Date.now() + pause * 60_000 },
+      ...{ form: now.form, look: newLook },
+    });
     let sent: { card: number; place?: Place } | undefined;
     try {
       sent = await send(id, now, room, target);
@@ -446,6 +417,25 @@ export function approvals(
       ...(place && { due: Date.now() + checkPause }),
     });
     await attach(id, card, now.files, place ?? dialog);
+  }
+  // A card with the look of an older version, without a new message.
+  async function redraw(id: string, now: Request) {
+    const row = db.get(id)!;
+    if (row.look === newLook || row.state !== "shown") return;
+    try {
+      await firstAccepted(
+        (body) =>
+          at(row.place ?? dialog)("editMessageText", {
+            ...{ message_id: row.card, ...body },
+          }),
+        view(row, now),
+      );
+    } catch (error) {
+      lifetime.throwIfAborted();
+      if (!refused(error)) return;
+    }
+    const last = db.get(id)!;
+    if (last.state === "shown") db.save({ ...last, look: newLook });
   }
   // Repeating the buttons of a card changes nothing and shows that it is there.
   // A card that has vanished from its group comes once more, to the dialog.
@@ -507,7 +497,7 @@ export function approvals(
           finish(id);
           return await report(id, t.notSent(clip(value, 500)), outdated(now));
         }
-        const { threadId, createdAt } = now.question;
+        const { threadId, createdAt } = now.last;
         const next =
           row.lead && threadId
             ? await successor(row.lead, threadId, createdAt)
@@ -548,10 +538,10 @@ export function approvals(
 
   // Whether the thread that asks leads its project. It may be pinned a little
   // later than it asks.
-  async function notice(id: string, { question }: Request) {
-    if (question.threadId) askers.set(id, question.threadId);
-    if (db.get(id)!.lead || !question.threadId) return;
-    const lead = await leads(question.threadId);
+  async function notice(id: string, { last }: Request) {
+    if (last.threadId) askers.set(id, last.threadId);
+    if (db.get(id)!.lead || !last.threadId) return;
+    const lead = await leads(last.threadId);
     const row = db.get(id)!;
     if (lead && row.state !== "closed") db.save({ ...row, lead });
   }
@@ -567,6 +557,7 @@ export function approvals(
       if (now?.version !== request) await close(id, outdated(now));
       else {
         await notice(id, now);
+        await redraw(id, now);
         await check(id);
         const row = db.get(id)!;
         if (row.state === "shown") count(row.place);
@@ -659,7 +650,8 @@ export function approvals(
     if (!options.botId || m.from?.id !== options.botId) return;
     for (const { callback_data } of m.reply_markup?.inline_keyboard.flat() ??
       []) {
-      const [, id] = /^gl:yes:([a-f0-9]{24})$/.exec(callback_data ?? "") ?? [];
+      const [, id] =
+        /^gl:(?:yes|\d):([a-f0-9]{24})$/.exec(callback_data ?? "") ?? [];
       const row = id ? db.get(id) : undefined;
       if (row?.chats?.includes(chat)) return row;
     }
@@ -713,11 +705,7 @@ export function approvals(
     click(raw: unknown) {
       const c = press.safeParse(raw).data;
       if (!c) return;
-      const [, choice, id] = c.data.split(":") as [
-        string,
-        "yes" | "no",
-        string,
-      ];
+      const [, choice, id] = c.data.split(":") as [string, string, string];
       const row = db.get(id);
       const { chat, message_id: card } = c.message;
       const inGroup = chat.type !== "private";
@@ -727,9 +715,10 @@ export function approvals(
       let run: (() => Promise<void>) | undefined;
       // Everybody in a group can press a button, and Telegram itself says who
       // it was.
-      if (owner && (inGroup || chat.id === ownerId) && open(row)) {
+      const value = row && new Map(choicesOf(row)).get(choice);
+      if (owner && (inGroup || chat.id === ownerId) && open(row) && value) {
         const copy = claim(row, placeOf(c.message), card);
-        const submitted = accept(copy.row, options.texts()[choice]);
+        const submitted = accept(copy.row, value);
         run = () => copy.clean().then(submitted);
       }
       const t = options.texts();
